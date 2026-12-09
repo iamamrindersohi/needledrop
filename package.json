@@ -1,0 +1,24 @@
+{
+  "name": "turntable-music-player",
+  "version": "1.0.0",
+  "description": "A fast, private, self-hosted music player for your own library. Vinyl turntable UI, installable on phones, full-quality audio, password and share-link access.",
+  "license": "MIT",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=20.11"
+  },
+  "scripts": {
+    "demo": "node demo.mjs",
+    "setup": "node setup.mjs",
+    "build": "node build.mjs",
+    "start": "node server.mjs",
+    "access": "node access.mjs",
+    "test": "node test/run.mjs",
+    "check": "node --check server.mjs && node --check access.mjs && node --check build.mjs && node --check setup.mjs && node --check demo.mjs && node --check public/app.js && node --check public/queue.js && node --check public/sw.js"
+  },
+  "dependencies": {
+    "music-metadata": "11.16.1"
+  },
+  "keywords": ["music", "player", "self-hosted", "pwa", "audio", "streaming", "turntable", "vinyl"]
+}

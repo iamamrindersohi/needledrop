@@ -1,0 +1,24 @@
+[Unit]
+Description=Turntable access gateway (password and share links, 127.0.0.1:4690)
+After=network.target turntable.service
+Wants=turntable.service
+
+[Service]
+User=turntable
+Group=turntable
+WorkingDirectory=/opt/turntable
+ExecStart=/usr/bin/node /opt/turntable/access.mjs
+Restart=on-failure
+RestartSec=3
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+
+[Install]
+WantedBy=multi-user.target

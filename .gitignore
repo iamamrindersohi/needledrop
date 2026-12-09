@@ -1,0 +1,21 @@
+# Your music and everything built from it: never commit these.
+/music/
+/data/
+/demo/
+*.mp3
+*.m4a
+*.aac
+*.flac
+*.wav
+*.ogg
+*.opus
+
+# Secrets: password hash, session key, share-link hash.
+/config/*.json
+!/config/*.example.json
+.env
+
+node_modules/
+npm-debug.log*
+.DS_Store
+Thumbs.db

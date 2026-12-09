@@ -1,0 +1,23 @@
+[Unit]
+Description=Turntable music player (serves the app and your music on 127.0.0.1:4680)
+After=network.target
+
+[Service]
+User=turntable
+Group=turntable
+WorkingDirectory=/opt/turntable
+ExecStart=/usr/bin/node /opt/turntable/server.mjs
+Restart=on-failure
+RestartSec=3
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+
+[Install]
+WantedBy=multi-user.target

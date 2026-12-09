@@ -1,0 +1,4 @@
+# Scripts run on the Linux server: always LF, even when edited on Windows.
+* text=auto eol=lf
+*.png binary
+*.webp binary

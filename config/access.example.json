@@ -1,0 +1,12 @@
+{
+  "siteName": "Music",
+  "tagline": "Your private music library.",
+  "hosts": ["music.example.com", "my-server.tailnet-name.ts.net:8445"],
+  "allowQuickTunnel": false,
+  "playerPort": 4680,
+  "accessPort": 4690,
+  "passwordHash": "written by npm run setup",
+  "passwordSalt": "written by npm run setup",
+  "sessionKey": "written by npm run setup",
+  "shareKeyHash": "written by npm run setup -- --share (optional)"
+}
