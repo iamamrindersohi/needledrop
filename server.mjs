@@ -1,4 +1,4 @@
-// Turntable player server: serves the app, the catalog and the audio files from your data folder.
+// NeedleDrop player server: serves the app, the catalog and the audio files from your data folder.
 // It listens on loopback only; put access.mjs (password / share links) in front of it to go online.
 import http from 'node:http';
 import {readFile, stat} from 'node:fs/promises';
@@ -13,10 +13,10 @@ const BR_MAX = {params: {[zlib.BROTLI_PARAM_QUALITY]: 11}};
 const BR_FAST = {params: {[zlib.BROTLI_PARAM_QUALITY]: 4}};
 const shortHash = buf => createHash('sha256').update(buf).digest('base64url').slice(0, 12);
 
-// Config: $TURNTABLE_CONFIG, else ./config/player.json, else built-in defaults (handy for the demo).
-const configPath = process.env.TURNTABLE_CONFIG || path.join(import.meta.dirname, 'config', 'player.json');
+// Config: $NEEDLEDROP_CONFIG (or $TURNTABLE_CONFIG), else ./config/player.json, else built-in defaults.
+const configPath = process.env.NEEDLEDROP_CONFIG || process.env.TURNTABLE_CONFIG || path.join(import.meta.dirname, 'config', 'player.json');
 const config = existsSync(configPath) ? JSON.parse(await readFile(configPath, 'utf8')) : {};
-const siteName = String(config.siteName || 'Music');
+const siteName = String(config.siteName || 'NeedleDrop');
 const publicDir = path.join(import.meta.dirname, 'public');
 const dataDir = path.resolve(import.meta.dirname, config.dataDir || 'data');
 // Extra Host headers allowed besides localhost (only needed if you proxy without access.mjs).
@@ -168,9 +168,9 @@ function getShell(state) {
   const cssHash = assetCache.get('style.css')?.hash;
   const jsHash = assetCache.get('app.js')?.hash;
   let html = page.text;
-  if (cssHash) html = html.replace('/style.css"', `/style.css?v=${cssHash}"`);
-  if (jsHash) html = html.replace('/app.js"', `/app.js?v=${jsHash}"`);
-  html = html.replace('</head>', `  <link rel="modulepreload" href="/queue.js?v=${queueHash}">\n</head>`);
+  if (cssHash) html = html.replace('href="style.css"', `href="style.css?v=${cssHash}"`).replace('/style.css"', `/style.css?v=${cssHash}"`);
+  if (jsHash) html = html.replace('src="app.js"', `src="app.js?v=${jsHash}"`).replace('/app.js"', `/app.js?v=${jsHash}"`);
+  html = html.replace('</head>', `  <link rel="modulepreload" href="queue.js?v=${queueHash}">\n</head>`);
   const serialized = JSON.stringify({tracks: state.tracks}).replace(/</g, '\\u003c');
   html = html.replace('<!--startup-pool-->', '<script type="application/json" id="startup-pool">' + serialized + '</script>');
   const raw = Buffer.from(html);

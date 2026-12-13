@@ -6,7 +6,7 @@
 //   npm run setup -- --revoke-share  turn share links off
 //   npm run setup -- --logout-all    sign every device out (new session key)
 //
-// Non-interactive (scripts, CI): TURNTABLE_PASSWORD=... npm run setup -- --yes
+// Non-interactive (scripts, CI): NEEDLEDROP_PASSWORD=... npm run setup -- --yes
 // Only a salted PBKDF2 hash of the password is stored. config/ is git-ignored: never commit it.
 import {createHash, pbkdf2Sync, randomBytes} from 'node:crypto';
 import {existsSync, mkdirSync, readFileSync, writeFileSync, chmodSync} from 'node:fs';
@@ -15,8 +15,8 @@ import readline from 'node:readline';
 
 const root = import.meta.dirname;
 const configDir = path.join(root, 'config');
-const playerPath = process.env.TURNTABLE_CONFIG || path.join(configDir, 'player.json');
-const accessPath = process.env.TURNTABLE_ACCESS_CONFIG || path.join(configDir, 'access.json');
+const playerPath = process.env.NEEDLEDROP_CONFIG || process.env.TURNTABLE_CONFIG || path.join(configDir, 'player.json');
+const accessPath = process.env.NEEDLEDROP_ACCESS_CONFIG || process.env.TURNTABLE_ACCESS_CONFIG || path.join(configDir, 'access.json');
 const args = new Set(process.argv.slice(2));
 const auto = args.has('--yes');
 
@@ -88,18 +88,18 @@ if (args.has('--share') || args.has('--revoke-share') || args.has('--logout-all'
     console.log('Every device is signed out.');
   }
 } else {
-  console.log(firstRun ? '\nTurntable setup. Press Enter to keep the value in [brackets].\n' : '\nUpdate settings. Press Enter to keep the value in [brackets].\n');
+  console.log(firstRun ? '\nNeedleDrop setup. Press Enter to keep the value in [brackets].\n' : '\nUpdate settings. Press Enter to keep the value in [brackets].\n');
 
-  const siteName = await ask('Site name (shown in the header and on the home screen)', player.siteName || access.siteName || 'Music');
+  const siteName = await ask('Site name (shown in the header and on the home screen)', player.siteName || access.siteName || 'NeedleDrop');
   player.siteName = siteName;
   access.siteName = siteName;
   access.tagline = await ask('Sign-in page tagline', access.tagline || 'Your private music library.');
 
   const change = firstRun || (await yes('Change the password?', false));
   if (change) {
-    let password = process.env.TURNTABLE_PASSWORD || '';
+    let password = process.env.NEEDLEDROP_PASSWORD || process.env.TURNTABLE_PASSWORD || '';
     if (auto && password.length < 8) {
-      console.error('With --yes, set TURNTABLE_PASSWORD (8+ characters).');
+      console.error('With --yes, set NEEDLEDROP_PASSWORD (8+ characters).');
       process.exit(1);
     }
     while (!password) {

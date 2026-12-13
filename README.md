@@ -1,340 +1,274 @@
 <div align="center">
 
-# Turntable
+# NeedleDrop
 
-**A fast, private music player for your own library, on your own server.**
-Full-quality audio, a vinyl turntable you can watch spin, and instant skips on every phone.
+**A zero-buffer personal music player for your own library, on your own server.**
+Full-quality audio, a tactile vinyl turntable, and instant ~0.1 s skips on every phone.
 
-[![CI](https://github.com/iamamrindersohi/turntable-music-player/actions/workflows/ci.yml/badge.svg)](https://github.com/iamamrindersohi/turntable-music-player/actions/workflows/ci.yml)
+**[▶ Try the Live Interactive Demo](https://iamamrindersohi.github.io/needledrop/)** *(12 CC0 Public Domain tracks — runs live in your browser)*
+
+[![CI](https://github.com/iamamrindersohi/needledrop/actions/workflows/ci.yml/badge.svg)](https://github.com/iamamrindersohi/needledrop/actions/workflows/ci.yml)
+[![Live Demo](https://github.com/iamamrindersohi/needledrop/actions/workflows/pages.yml/badge.svg)](https://github.com/iamamrindersohi/needledrop/actions/workflows/pages.yml)
 ![Node 20.11+](https://img.shields.io/badge/node-20.11%2B-3c873a)
 ![Server dependencies: 0](https://img.shields.io/badge/server%20dependencies-0-blue)
 ![License: MIT](https://img.shields.io/badge/license-MIT-lightgrey)
 
-<img src="docs/images/hero.webp" alt="Turntable on a desktop browser and two phones" width="100%">
+<br>
+
+<img src="docs/images/hero.webp" alt="NeedleDrop running on desktop and mobile devices" width="100%">
 
 </div>
 
-Turntable turns a folder of music into a personal streaming site that you and the people you choose
-can open from any browser, and install on a phone's home screen like an app. It's three small Node.js
-programs. The server itself needs no npm packages and very little memory, so a small home server or a free cloud VM is plenty.
+NeedleDrop turns a folder of music into a private streaming app you and the people you trust can open in any browser or install on a phone's home screen. The runtime server and authentication gateway are pure Node.js with **zero runtime npm dependencies**, engineered from the ground up so music starts immediately and **never buffers mid-listening**.
+
+---
 
 ## Contents
 
-- [Features](#features)
-- [Try it in one minute](#try-it-in-one-minute)
-- [Use your own music](#use-your-own-music)
-- [Put it online](#put-it-online)
-- [How it works](#how-it-works)
-- [Why it feels instant](#why-it-feels-instant)
-- [Configuration](#configuration)
-- [Commands](#commands)
+- [Why NeedleDrop Never Buffers](#why-needledrop-never-buffers)
+- [Measured Performance](#measured-performance)
+- [Features & Gallery](#features--gallery)
+- [Try It Live or Locally](#try-it-live-or-locally)
+- [Use Your Own Music](#use-your-own-music)
+- [Put It Online](#put-it-online)
+- [System Architecture](#system-architecture)
+- [Configuration & Commands](#configuration--commands)
 - [FAQ](#faq)
 
-## Features
+---
+
+## Why NeedleDrop Never Buffers
+
+Conventional web players treat every song as a fresh cold network request. On mobile cellular links, VPNs, or high-latency proxies, pressing *Next* stalls while sockets negotiate, HTTP cache locks contend, and background downloads starve the active stream.
+
+NeedleDrop eliminates buffering across both the **browser playback engine** and the **Linux network stack**:
+
+<img src="docs/images/zero-buffer-engine.svg" alt="NeedleDrop Zero-Buffer Playback Pipeline" width="100%">
+
+- **Two-ahead device Cache Storage (`blob:` promotion):** While Track `N` plays, NeedleDrop waits until `N` has a `20 s` buffer lead (or 100% arrival) so downloads never compete, then sequentially caches `N+1` and `N+2` into `Cache Storage` (`needledrop-audio-v1`, 30-track LRU). Skipping, replaying, and scrubbing run purely from memory/disk `blob:` URLs in **~0.11 s** — even on iOS Safari.
+- **HTTP cache lock bypass (`cache: 'no-store'`):** Browsers serialize HTTP-cache writes per URL. Background prefetching with `cache: 'no-store'` eliminates the single-writer lock so pressing *Next* mid-prefetch drops from **1.46 s -> 0.26 s**.
+- **Automatic bandwidth yielding:** If a non-cached song must stream immediately or stalls (`onwaiting`), NeedleDrop aborts background preloads (`stopBackgroundDownload()`) so the active stream claims 100% of the connection — crucial on throttled mobile networks and relayed links.
+- **500 ms false-buffering debounce + 3 s dead-line watchdog:** Healthy starts (`0.1–0.3 s`) never flash `"Buffering…"` or stutter the spinning vinyl. If incoming `progress` bytes stall for `3 s`, a fresh reconnect kicks in automatically.
+- **Service Worker Static Routing API:** Chrome/Edge 123+ bypass the service worker completely for `/api/*`, `/listen/*`, and `/__login` so a sleeping worker adds zero startup latency.
+
+---
+
+## Measured Performance
+
+<img src="docs/images/performance-benchmarks.svg" alt="NeedleDrop Measured Speed and Network Benchmarks" width="100%">
+
+| Optimization | Measured Result | How It Works |
+|---|---|---|
+| **Repeat page loads** | **`0 B`** (`304 Not Modified`) | HTML + embedded JSON catalog pre-compressed once per library version with **Brotli-11** (`111 KB` -> `23 KB` in demo) + `ETag` / `X-Build` |
+| **Skip to pre-cached song** | **`~0.11 s`** (`~0.15 s` live) | Pre-armed standby `<audio>` element promoted with a local `blob:` URL from `Cache Storage` |
+| **Skip mid-prefetch** | **`1.46 s` -> `0.26 s`** | Prefetch `fetch()` uses `cache: 'no-store'` to avoid the browser's per-URL HTTP cache writer lock |
+| **Direct HTTPS + HTTP/3** | **`0.28 s`** first 256 KB (`0.13 s` TTFB) | Direct Caddy TLS with `flush_interval -1` avoids slow edge-proxy detours (`2–5 s` before cutover) |
+| **HTTP/3 QUIC throughput** | **`5.0–6.5 MB/s`** (`= TCP`) | `deploy/sysctl/90-needledrop-net.conf` enables **BBR**, disables `tcp_slow_start_after_idle`, and raises UDP buffers to **7.5 MB** |
+
+---
+
+## Features & Gallery
 
 | | |
 |---|---|
-| 🎧 **Full quality, always** | Every song is streamed exactly as it sits in your folder: MP3, AAC/M4A, FLAC, WAV, OGG/Opus. No transcoding, no "data saver" copies. |
-| ⚡ **Instant on phones** | The page opens from a copy saved on the device. While a song plays, the next one is downloaded and kept on the phone, so *Next* starts in about 0.1 s and seeking never waits. |
-| 💿 **A turntable, not a list** | The record spins and the tonearm drops when music plays. The album cover sits on the record label, and the colours change with each song. |
-| 🗂️ **Albums, EPs, singles, search** | The library is built from your folders: one switch per artist, albums in order, singles in their own tab, and search across everything. |
-| 🔒 **Private by design** | Password sign-in, optional share links, signed cookies, and a strict allow-list of web addresses. Every response is `private`, so no CDN ever stores your music. |
-| 📱 **Installable app** | Add it to the home screen on iPhone or Android. Lock-screen controls with album art, keyboard shortcuts on desktop. |
-| 🧘 **Calm by default** | Nothing plays until you press Play. No accounts, no tracking, no ads, no external requests. |
-| 🪶 **Tiny and easy to run** | Two long-running Node processes and two systemd services. The library builder skips songs that haven't changed, and uses hard links so your music isn't stored twice. |
+| 🎧 **Bit-exact original audio** | Streams your exact files as-is (`MP3`, `AAC/M4A`, `FLAC`, `WAV`, `OGG/Opus`) with byte-range (`206`) seeking. No transcoding, no degraded bitrate copies. |
+| 💿 **Tactile vinyl interface** | Continuous `requestAnimationFrame` platter rotation on desktop, counterweighted tonearm drop, album art pressed onto the center label, and smooth animated `@property` color palettes per song. |
+| 🗂️ **Zero-config discography** | One top-bar toggle switch per artist folder, ordered Albums & EPs with `Play all` looping, Singles tab, and instant cross-library search. |
+| 🔒 **Hardened privacy** | Separate loopback gateway (`access.mjs`) with PBKDF2-SHA256 (600k rounds), HMAC-signed 1-year `__Host-` session cookies, time-constant share links (`/listen/<token>`), `Cache-Control: private` enforcement, and `noindex`. |
+| 📱 **Installable PWA + Media Session** | Add to Home Screen on iOS & Android; full lock-screen and desktop media flyout controls with cover artwork, live progress scrubber (`setPositionState`), and 10 s seek actions. |
+| 🪶 **Tiny footprint** | Zero runtime npm dependencies for `server.mjs` and `access.mjs`. Incremental `build.mjs` hard-links audio files (zero duplicate disk usage) and deduplicates cover art by SHA-256. |
+
+<div align="center">
 
 <table>
   <tr>
-    <td align="center"><img src="docs/images/phone-player.webp" width="200" alt="Player on a phone"><br><sub>Now playing</sub></td>
-    <td align="center"><img src="docs/images/phone-albums.webp" width="200" alt="Albums"><br><sub>Albums and EPs</sub></td>
-    <td align="center"><img src="docs/images/phone-album.webp" width="200" alt="An album"><br><sub>Album in track order</sub></td>
-    <td align="center"><img src="docs/images/phone-login.webp" width="200" alt="Sign in"><br><sub>Private sign-in</sub></td>
+    <td align="center"><img src="docs/images/phone-player.webp" width="195" alt="NeedleDrop mobile player"><br><sub><b>Now Playing</b><br>Dynamic palette &amp; spinning label</sub></td>
+    <td align="center"><img src="docs/images/phone-albums.webp" width="195" alt="NeedleDrop albums list"><br><sub><b>Albums &amp; EPs</b><br>Newest-first discography</sub></td>
+    <td align="center"><img src="docs/images/phone-album.webp" width="195" alt="NeedleDrop album tracklist"><br><sub><b>Album Track Order</b><br>Track numbers &amp; Play all</sub></td>
+    <td align="center"><img src="docs/images/phone-login.webp" width="195" alt="NeedleDrop private sign-in"><br><sub><b>Private Gate</b><br>PBKDF2 + 1-yr rolling cookie</sub></td>
   </tr>
 </table>
 
-> All the music in these screenshots is made up: `npm run demo` synthesizes it on your computer, covers included.
+<details>
+<summary><b>Desktop library drawer preview</b></summary>
+<br>
+<img src="docs/images/desktop-library.webp" alt="NeedleDrop desktop view with frosted library drawer open" width="88%">
+</details>
 
-## Try it in one minute
+</div>
 
-You need [Node.js](https://nodejs.org) 20.11 or newer.
+---
+
+## Try It Live or Locally
+
+- **Live in your browser (free GitHub Pages host):** **[iamamrindersohi.github.io/needledrop](https://iamamrindersohi.github.io/needledrop/)**
+  Runs the exact production frontend and `Cache Storage` pre-caching engine with 12 verified **CC0 1.0 Public Domain** tracks (see [demo-cc0/CREDITS.md](demo-cc0/CREDITS.md)).
+
+- **Run locally in 60 seconds** (requires [Node.js](https://nodejs.org) 20.11+):
 
 ```bash
-git clone https://github.com/iamamrindersohi/turntable-music-player.git
-cd turntable-music-player
+git clone https://github.com/iamamrindersohi/needledrop.git
+cd needledrop
 npm install
-npm run demo
+npm run demo:cc0      # starts NeedleDrop at http://localhost:4680 with the 12 CC0 tracks
 ```
 
-Open **http://localhost:4680**. The demo creates three fictional artists with albums, an EP and singles
-(about 20 short songs and their covers, all generated locally in a few seconds) in `demo/`, and starts the player.
-Your own music and settings are never touched.
+Or run `npm run demo` to synthesize a completely offline 19-track fictional library locally in `demo/`.
 
-## Use your own music
+---
 
-**1. Put your music in `music/`**, one folder per artist:
+## Use Your Own Music
+
+**1. Drop your folders into `music/`** (one folder per artist = one filter switch in the top bar):
 
 ```text
 music/
 ├── Artist Name/
-│   ├── 2024 - Album Name/            ← "YEAR - Name". Add [EP] to make it an EP
-│   │   ├── 01 - First Song.mp3       ← "01 - " sets the order (tags win if present)
+│   ├── 2024 - Album Name/            ← "YEAR - Name"; add [EP] to mark as EP
+│   │   ├── 01 - First Song.mp3       ← leading numbers set track order (tags win)
 │   │   ├── 02 - Second Song.flac
-│   │   └── cover.jpg                 ← optional, otherwise artwork inside the files is used
+│   │   └── cover.jpg                 ← optional; falls back to embedded file artwork
 │   ├── 2023 - Night Drive [EP]/
 │   │   └── ...
-│   └── Singles/                      ← or just put singles loose in the artist folder
-│       ├── 2025 - A Single.m4a       ← "YEAR - Title" gives a single its year
-│       └── 2025 - A Single.jpg       ← a single's own cover (same name as the song)
+│   └── Singles/                      ← or loose files directly under the artist folder
+│       ├── 2025 - A Single.m4a       ← "YEAR - Title" attaches a release year
+│       └── 2025 - A Single.png       ← optional per-single cover matching filename
 └── Another Artist/
     └── ...
 ```
 
 <details>
-<summary><b>All the naming rules</b></summary>
+<summary><b>All supported folder &amp; metadata rules</b></summary>
 
-| You write | Turntable reads |
+| Pattern | Result |
 |---|---|
 | `2024 - Name`, `[2024] Name`, `Name (2024)` | Release *Name* from *2024* |
-| `Name [EP]`, `Name (EP)`, `Name - EP` | An EP (otherwise one song = single, more = album) |
-| `Name [Single]`, `Name [Album]` | Force the type |
-| `release.json` in the folder | Overrides everything: `{"name": "…", "year": 2024, "type": "Album"}` |
-| `01 - Title`, `01. Title`, `01 Title` | Track 1 |
-| `1-03 Title`, `CD 2/` or `Disc 2/` sub-folders | Disc 1 track 3, disc 2 |
-| `7 Rings.mp3` | A title starting with a number stays a title |
-| `cover`, `folder`, `front`, `album`, `artwork` `.jpg/.png/.webp` | The album cover (or the only image in the folder) |
-| Files or folders starting with `.` or `_` | Ignored |
+| `Name [EP]`, `Name (EP)`, `Name - EP` | Marked as `EP` (otherwise 1 track = `Single`, >1 = `Album`) |
+| `Name [Single]`, `Name [Album]` | Forces release type |
+| `release.json` inside any folder | Overrides release & track fields: `{"name", "year", "type", "tracks": {"file.mp3": {"title", "artist", "order"}}}` |
+| `01 - Title`, `01. Title`, `01 Title`, `1-03 Title` | Sets track / disc-track order (`7 Rings.mp3` stays a title) |
+| `CD 2/` or `Disc 2/` sub-folders | Multi-disc ordering |
+| `cover`, `folder`, `front`, `album`, `artwork` (`.jpg/.png/.webp`) | Album cover (or single image in folder) |
+| Names starting with `.` or `_` | Ignored |
 
-Tags (title, artist with features, track and disc numbers, year, embedded artwork) are read when present and
-win over file names. The artist folder name is the artist's switch in the top bar.
+Embedded audio tags (`title`, `artist`, `track`, `disc`, `year`, embedded cover) take precedence when present.
 
 </details>
 
-**2. Build the library** (re-run it whenever you add or change music, it only processes what changed):
+**2. Build the catalog** (incremental — skips unchanged songs and prunes removed ones):
 
 ```bash
 npm run build
 ```
 
-```text
-  Artist Name: 42 songs, 3 albums/EPs, 158 min
-  Another Artist: 17 songs, 1 albums/EPs, 61 min
-Built 59 songs from 2 artists in 0.4 s (59 new or changed) -> data/catalog.json
-```
-
-**3. Start the player** and open http://localhost:4680:
+**3. Start the player** at `http://localhost:4680`:
 
 ```bash
 npm start
 ```
 
-The player only answers on `localhost`. To reach it from other devices, put it online with a password (next section).
+---
 
-## Put it online
+## Put It Online
+
+Configure authentication and allowed domains once, then start the access gateway on `127.0.0.1:4690`:
 
 ```bash
-npm run setup          # site name, password, web addresses, optional share link
-npm run access         # the password gate on http://localhost:4690 (run next to npm start)
+npm run setup          # site name, password, hostnames, optional share link
+npm run access         # starts the auth gateway alongside npm start
 ```
 
-Then pick how the world reaches port 4690. In each case **no port is opened on your router or firewall**:
-
-| | Best for | How |
+| Deployment Path | Best For | Setup |
 |---|---|---|
-| **Cloudflare Tunnel** | Your own domain (`music.example.com`), anyone can open it | Zero Trust → Networks → Tunnels → *Create*, add a public hostname pointing at `http://127.0.0.1:4690`, run `cloudflared` with the token |
-| **Tailscale** | Only your own devices, no domain needed | `tailscale serve --bg --https=8445 http://127.0.0.1:4690` |
-| **Quick tunnel** | Trying it out | `cloudflared tunnel --url http://127.0.0.1:4690` (random address, changes on restart, set `allowQuickTunnel`) |
+| **Direct Caddy HTTPS/HTTP3 + BBR** | Fastest playback from a VPS / cloud VM (`80`/`443` open) | [`deploy/caddy/Caddyfile.example`](deploy/caddy/Caddyfile.example) + [`deploy/sysctl/90-needledrop-net.conf`](deploy/sysctl/90-needledrop-net.conf) |
+| **Cloudflare Tunnel** | Your own domain with zero open router/firewall ports | Point `music.example.com` -> `http://127.0.0.1:4690` in Zero Trust |
+| **Tailscale Serve** | Strictly your own Tailnet devices, no domain needed | `tailscale serve --bg --https=8445 http://127.0.0.1:4690` |
 
-Add the address you end up with to *web addresses* in `npm run setup`. Turntable refuses any host name it doesn't know.
+On Ubuntu/Debian/Raspberry Pi, `sudo ./deploy/install.sh --with-net-tuning` installs `/opt/needledrop` under two sandboxed systemd units (`needledrop`, `needledrop-access`) and applies kernel BBR + HTTP/3 buffer tuning. Full walkthrough in **[docs/deploy.md](docs/deploy.md)**.
 
-**On a Linux server**, `sudo ./deploy/install.sh` installs everything to `/opt/turntable` as two hardened systemd
-services. The step-by-step guide (Oracle Cloud free tier, Raspberry Pi, any VPS) is in **[docs/deploy.md](docs/deploy.md)**.
+Share links (`npm run setup -- --share`) let trusted guests listen without entering your password; `--revoke-share` disables them and `--logout-all` invalidates every active cookie immediately.
 
-**Share links** let someone listen without the password: `npm run setup -- --share` prints one.
-Making a new one turns off the old one, and `--revoke-share` turns sharing off.
+---
 
-## How it works
+## System Architecture
 
-```mermaid
-flowchart LR
-    subgraph devices["Your devices"]
-        B["Browser or installed app<br/>(phone, tablet, desktop)"]
-    end
-    B -- "HTTPS" --> T{{"Cloudflare Tunnel<br/>or Tailscale"}}
-    subgraph server["Your server (Linux, Raspberry Pi, free cloud VM, or this computer)"]
-        T --> A["<b>access.mjs</b><br/>password · share links · host allow-list<br/>127.0.0.1:4690"]
-        A --> S["<b>server.mjs</b><br/>app · song list · audio · covers<br/>127.0.0.1:4680"]
-        S --> D[("data/<br/>catalog.json<br/>stream-cache/ · covers/")]
-        M[("music/<br/>Artist / Album / songs")] --> BU["<b>build.mjs</b><br/>reads tags and covers"]
-        BU --> D
-    end
-```
+<img src="docs/images/architecture-stack.svg" alt="NeedleDrop system architecture and security boundary" width="100%">
 
-| Part | What it does |
-|---|---|
-| `build.mjs` | Scans `music/`, reads tags and artwork, writes `data/catalog.json`, and hard-links each song into `data/stream-cache/`. Skips unchanged songs and deletes leftovers of removed ones. |
-| `server.mjs` | Serves the app, the song list (built into the page), covers, and the audio with byte-range seeking. Compresses everything once per version, not per request. Zero dependencies. |
-| `access.mjs` | The only part facing the internet: sign-in page, share links, signed session cookies, host allow-list, rate limiting. Proxies everything else to `server.mjs` over a kept-alive connection. Zero dependencies. |
-| `public/` | The player: plain HTML, CSS and JavaScript modules. No framework, no build step. `sw.js` keeps the page available offline. |
-
-More detail in **[docs/architecture.md](docs/architecture.md)**.
-
-## Why it feels instant
-
-```mermaid
-sequenceDiagram
-    autonumber
-    actor You
-    participant App as Player (browser)
-    participant Phone as Saved on the device
-    participant Server
-    You->>App: Open the site
-    App->>Phone: Show the saved page right away
-    App->>Server: Anything new? (If-None-Match)
-    Server-->>App: 304 Not Modified, 0 bytes
-    Note over App: Nothing plays until you press Play
-    You->>App: Play
-    App->>Server: GET /api/stream/<id>?v=<version> (range requests)
-    Server-->>App: The original file, playback starts while it downloads
-    App->>Server: Meanwhile: download the next song in full
-    App->>Phone: Keep it (the last 30 songs)
-    You->>App: Next
-    Phone-->>App: Plays from the device in about 0.1 s
-```
-
-```mermaid
-xychart-beta
-    title "What a phone downloads to open the player (KB, demo library)"
-    x-axis ["Uncompressed", "First visit", "Every visit after"]
-    y-axis "KB" 0 --> 120
-    bar [111, 23, 0]
-```
-
-| What | Kept where | For how long |
+| Component | Purpose | Dependencies |
 |---|---|---|
-| The page, with the song list inside | On the device (service worker), checked with an ETag | Until your library or the app changes |
-| `app.js`, `style.css`, `queue.js` | Browser cache, the URL carries a content hash | Forever (a change makes a new URL) |
-| Songs | Browser cache and Cache Storage on the device, the URL carries `?v=<version>` | Forever per version, up to 30 songs kept |
-| Covers | Browser cache | 1 day |
+| [`server.mjs`](server.mjs) | Loopback player server: pre-compressed Brotli-11 shell, ETag/304, hashed immutable static assets, byte-range original audio streaming | **0** |
+| [`access.mjs`](access.mjs) | Internet-facing auth proxy: PBKDF2-SHA256 login, share tokens, 1-yr rolling `__Host-` cookies, `:443` normalization, `Cache-Control: private` enforcement | **0** |
+| [`build.mjs`](build.mjs) | Incremental folder indexer: reads audio tags & embedded art, hard-links streams, deduplicates covers by SHA-256 | `music-metadata` |
+| [`public/`](public) | Vanilla HTML5 / CSS3 / ES module frontend + Service Worker (`sw.js`) | **0** |
+| [`build-pages.mjs`](build-pages.mjs) | Static GitHub Pages demo exporter (`npm run build:pages` -> `site/`) | `build.mjs` |
 
-Measured with the demo on a laptop: page ready in about 110 ms, **Next** playing from the device in about 100 ms,
-repeat visits cost a 0-byte `304`. Over the internet the first play of a song still depends on your upload speed;
-every song after that starts from the phone.
+Deep dive in **[docs/architecture.md](docs/architecture.md)**.
 
-## Configuration
+---
 
-`npm run setup` writes both files in `config/` (git-ignored, keep them private). You can also edit them by hand,
-see [`config/*.example.json`](config).
+## Configuration & Commands
 
 <details>
-<summary><b><code>config/player.json</code></b>: the player</summary>
+<summary><b><code>config/player.json</code> &amp; <code>config/access.json</code></b> (git-ignored, see <a href="config"><code>config/*.example.json</code></a>)</summary>
 
-| Key | Default | Meaning |
-|---|---|---|
-| `siteName` | `"Music"` | Name in the header, browser tab, and home-screen app |
-| `musicDir` | `"music"` | Your music folder (relative to the project, or absolute) |
-| `dataDir` | `"data"` | Where the song list, song links and covers go. Best on the same disk as `musicDir` (hard links) |
-| `port` | `4680` | Player port, on `127.0.0.1` |
-| `trustedHosts` | `[]` | Extra host names to answer when you use your own reverse proxy instead of `access.mjs` |
+**`config/player.json`** (`$NEEDLEDROP_CONFIG`):
+- `siteName`: Brand title in header, browser tab, and PWA manifest (default `"NeedleDrop"`)
+- `musicDir` / `dataDir`: Source audio folder and built catalog/hard-link cache (keep on the same filesystem for zero-copy hard links)
+- `port`: Loopback listen port (`4680`)
+- `trustedHosts`: Optional host allow-list if fronting `server.mjs` directly behind a custom proxy
+
+**`config/access.json`** (`$NEEDLEDROP_ACCESS_CONFIG`):
+- `siteName`, `tagline`: Displayed on the sign-in screen
+- `hosts`: Explicit allowed hostnames (`["music.example.com", "box.tailnet.ts.net:8445"]`)
+- `allowQuickTunnel`: Allow `*.trycloudflare.com` quick tunnels
+- `passwordHash`, `passwordSalt`, `sessionKey`, `shareKeyHash`: Generated by `npm run setup`
 
 </details>
 
-<details>
-<summary><b><code>config/access.json</code></b>: the password gate</summary>
-
-| Key | Meaning |
+| Command | Action |
 |---|---|
-| `siteName`, `tagline` | Shown on the sign-in page |
-| `hosts` | Web addresses to answer, e.g. `["music.example.com", "box.tailnet.ts.net:8445"]` |
-| `allowQuickTunnel` | Also answer on `*.trycloudflare.com` (temporary quick tunnels) |
-| `passwordHash`, `passwordSalt` | PBKDF2-SHA256 hash of the password (600,000 iterations), never the password itself |
-| `sessionKey` | Signs session cookies; replacing it signs everyone out (`npm run setup -- --logout-all`) |
-| `shareKeyHash` | SHA-256 of the share-link token (optional) |
-| `playerPort`, `accessPort` | `4680` and `4690` |
+| `npm run demo` | Synthesize local 19-track library and run player at `:4680` |
+| `npm run demo:cc0` | Run player at `:4680` with the 12 bundled CC0 tracks |
+| `npm run build` | Incrementally scan `music/` into `data/catalog.json` |
+| `npm run build:pages` | Export standalone static live demo site into `site/` |
+| `npm run setup` | Configure site name, password, hosts, share links (`-- --share`, `--revoke-share`, `--logout-all`) |
+| `npm start` / `npm run access` | Start player (`:4680`) and auth gateway (`:4690`) |
+| `npm run check` / `npm test` | Syntax check and 33-assertion end-to-end test suite |
 
-Environment overrides: `TURNTABLE_CONFIG`, `TURNTABLE_ACCESS_CONFIG`, `PORT`.
+**Keyboard shortcuts:** `Space` play/pause · `N` / `P` next, previous · `←` `→` seek 10 s · `Shift + ←` `→` previous, next · `M` mute · `/` search · `Esc` close library.
 
-</details>
-
-## Commands
-
-| Command | What it does |
-|---|---|
-| `npm run demo` | Generate the demo library, build it and start the player |
-| `npm run build` | Build or update the library from `music/` |
-| `npm start` | Start the player (`server.mjs`) on port 4680 |
-| `npm run access` | Start the password gate (`access.mjs`) on port 4690 |
-| `npm run setup` | Site name, password, web addresses, share link (`-- --share`, `--revoke-share`, `--logout-all`) |
-| `npm test` | End-to-end tests: caching, seeking, sign-in, share links, host checks |
-| `npm run check` | Syntax-check every script |
-
-**Keyboard:** Space play/pause · N / P next, previous · ← → skip 10 s · Shift + ← → previous, next · M mute · / search · Esc close the library.
+---
 
 ## FAQ
 
 <details>
 <summary><b>Which audio formats work?</b></summary>
 
-MP3, AAC/M4A and FLAC play in every modern browser, including Safari on iPhone. WAV works everywhere but files are
-large. OGG/Opus may not play in Safari on older iPhones. Files are never converted. What you put in is what you hear.
+MP3, AAC/M4A, and FLAC play natively across desktop and iOS Safari. WAV works everywhere with larger files; OGG/Opus works across Chromium/Firefox and modern iOS. Audio is never transcoded.
 </details>
 
 <details>
-<summary><b>How much upload bandwidth do I need?</b></summary>
+<summary><b>Does NeedleDrop duplicate my music on disk?</b></summary>
 
-About as much as the songs themselves: a 320 kbps MP3 is roughly 2.4 MB per minute, and FLAC is often 5 to 7 MB per minute.
-Playback starts as soon as the beginning arrives, and the next song downloads while the current one plays.
+No. `build.mjs` hard-links files from `music/` into `data/stream-cache/` so zero extra storage is used. (Falls back to copying only if `music/` and `data/` span different drives or permissions disallow linking.)
 </details>
 
 <details>
-<summary><b>I added songs. When do they show up?</b></summary>
+<summary><b>How much phone storage does the zero-buffer cache use?</b></summary>
 
-Run `npm run build`. The server notices the new song list right away. A phone that has the player open picks it up
-the next time the app is opened, and a song that's playing is never interrupted.
+Up to 30 recently played/prefetched songs (`~250 MB` at 320 kbps), evicted least-recently-used automatically. Clearing site data removes it cleanly.
 </details>
 
 <details>
-<summary><b>How much space does it use on my phone?</b></summary>
+<summary><b>Can I run it on Windows, macOS, or Raspberry Pi?</b></summary>
 
-Up to 30 songs are kept on the device (about 250 MB at 320 kbps), oldest first out. Clearing the site's data in the
-browser removes them.
+Yes — Node.js runs everywhere identically. The `deploy/` systemd units and `sysctl` tuning are specifically for Linux servers.
 </details>
 
-<details>
-<summary><b>Does the server keep a second copy of my music?</b></summary>
+---
 
-No. Songs are hard-linked into `data/stream-cache/`, which takes no extra space. If `data/` is on another disk
-(or Linux blocks the link, for example because the files belong to another user), they're copied instead.
-`chown` the music to the user that runs Turntable to keep links working.
-</details>
+## License & Demo Credits
 
-<details>
-<summary><b>Can I run it on Windows or macOS?</b></summary>
-
-Yes, everything runs anywhere Node.js does. The `deploy/` folder (systemd services, installer) is for Linux servers.
-</details>
-
-<details>
-<summary><b>What should I back up?</b></summary>
-
-Your `music/` folder and `config/`. Everything in `data/` can be rebuilt with `npm run build`.
-</details>
-
-## Project structure
-
-```text
-├── server.mjs          the player server (no dependencies)
-├── access.mjs          password and share-link gateway (no dependencies)
-├── build.mjs           library builder (uses music-metadata to read tags)
-├── setup.mjs           interactive settings and password
-├── demo.mjs            generates the royalty-free demo library
-├── public/             the app: index.html, app.js, queue.js, style.css, sw.js, icons
-├── config/             your settings (git-ignored) and *.example.json
-├── deploy/             install.sh and systemd services for Linux servers
-├── docs/               deploy guide, architecture notes, screenshots
-└── test/run.mjs        end-to-end tests (npm test)
-```
-
-## License
-
-[MIT](LICENSE). Turntable is a player. Only put music on it that you have the right to use, and keep the site private
-(password, share links only with people you trust) unless you own the rights to share it publicly.
+- Code & procedural artwork: **[MIT License](LICENSE)**.
+- Demo audio in `demo-cc0/`: **CC0 1.0 Universal (Public Domain)** tracks by Bryan Teoh, John Bartmann, and HinaCC0 — see [`demo-cc0/CREDITS.md`](demo-cc0/CREDITS.md).
+- NeedleDrop is a personal player: only host audio you own or have rights to stream, and keep `access.mjs` enabled unless the music is dedicated to the public domain.

@@ -1,9 +1,10 @@
 // End-to-end test: builds the demo library, starts the player and the access gateway on spare
-// ports, and checks speed-critical behaviour (caching, compression, seeking) and access control.
+// ports, checks speed-critical behaviour (caching, compression, seeking), access control, and
+// verifies the static GitHub Pages CC0 demo bundle.
 // Run with: npm test
 import {spawn} from 'node:child_process';
 import {createHash, pbkdf2Sync, randomBytes} from 'node:crypto';
-import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
@@ -52,7 +53,7 @@ const run = (script, args, env) =>
     child.on('exit', code => (code === 0 ? resolve() : reject(new Error(`${script} failed`))));
   });
 
-const tmp = mkdtempSync(path.join(os.tmpdir(), 'turntable-test-'));
+const tmp = mkdtempSync(path.join(os.tmpdir(), 'needledrop-test-'));
 try {
   console.log('Building the demo library...');
   await run('demo.mjs', ['--no-start'], {PORT: String(PLAYER)});
@@ -71,8 +72,8 @@ try {
     accessPort: ACCESS
   }));
 
-  await start('server.mjs', {TURNTABLE_CONFIG: playerConfig, PORT: String(PLAYER)});
-  await start('access.mjs', {TURNTABLE_ACCESS_CONFIG: accessConfig});
+  await start('server.mjs', {NEEDLEDROP_CONFIG: playerConfig, PORT: String(PLAYER)});
+  await start('access.mjs', {NEEDLEDROP_ACCESS_CONFIG: accessConfig});
 
   console.log('\nPlayer');
   const health = JSON.parse((await request(PLAYER, '/health')).body);
@@ -82,13 +83,13 @@ try {
   const html = brotliDecompressSync(page.body).toString();
   check('page is brotli-compressed', page.headers['content-encoding'] === 'br');
   check('page embeds the song list', html.includes('id="startup-pool"'));
-  check('site name is filled in', html.includes('<title>Turntable</title>') && !html.includes('__SITE_NAME__'));
+  check('site name is filled in', html.includes('<title>NeedleDrop</title>') && !html.includes('__SITE_NAME__'));
   check('page has an ETag', /^"[\w-]+"$/.test(page.headers.etag || ''));
   const again = await request(PLAYER, '/', {headers: {'if-none-match': page.headers.etag}});
   check('repeat visit is a 304', again.status === 304 && again.body.length === 0);
 
-  const appUrl = html.match(/src="(\/app\.js\?v=[\w-]+)"/)?.[1];
-  const app = await request(PLAYER, appUrl || '/app.js');
+  const appUrl = html.match(/src="(\/?app\.js\?v=[\w-]+)"/)?.[1];
+  const app = await request(PLAYER, '/' + String(appUrl || 'app.js').replace(/^\//, ''));
   check('hashed app.js is cached forever', /immutable/.test(app.headers['cache-control'] || ''), app.headers['cache-control']);
 
   const pool = JSON.parse((await request(PLAYER, '/api/pool')).body);
@@ -118,24 +119,38 @@ try {
   const gate = (p, opts = {}) => request(ACCESS, p, {...opts, headers: {host: HOST, ...opts.headers}});
   const anon = await gate('/');
   check('visitors are sent to sign in', anon.status === 303 && anon.headers.location === '/__login');
+  check('host:443 is treated as the same site', (await gate('/', {headers: {host: HOST + ':443'}})).status === 303);
   check('unknown hosts are refused', (await request(ACCESS, '/', {headers: {host: 'other.example'}})).status === 403);
   check('songs need a session', (await gate(streamPath)).status === 303);
   const form = {method: 'POST', headers: {origin: 'https://' + HOST, 'content-type': 'application/x-www-form-urlencoded'}};
   check('wrong password is rejected', (await gate('/__login', {...form, body: 'password=nope'})).status === 401);
   check('cross-site login is blocked', (await gate('/__login', {...form, headers: {...form.headers, origin: 'https://evil.example'}, body: 'password=x'})).status === 403);
   const login = await gate('/__login', {...form, body: 'password=' + encodeURIComponent(PASSWORD)});
-  const cookie = String(login.headers['set-cookie'] || '').split(';')[0];
-  check('right password signs in', login.status === 303 && cookie.startsWith('__Host-turntable_session='));
+  const setCookie = String(login.headers['set-cookie'] || '');
+  const cookie = setCookie.split(';')[0];
+  check('right password signs in with 1-year session', login.status === 303 && cookie.startsWith('__Host-needledrop_session=') && setCookie.includes('Max-Age=31536000'));
   const signedIn = await gate('/', {headers: {cookie}});
   check('signed-in visitor gets the player', signedIn.status === 200 && String(signedIn.headers['content-type']).includes('text/html'));
   const viaGate = await gate(streamPath, {headers: {cookie, range: 'bytes=0-9'}});
   check('songs stay private but browser-cacheable', viaGate.status === 206 && /^private, max-age=31536000, immutable/.test(viaGate.headers['cache-control'] || ''), viaGate.headers['cache-control']);
   const share = await gate('/listen/' + SHARE);
   const shareCookie = String(share.headers['set-cookie'] || '').split(';')[0];
-  check('share link signs in without a password', share.status === 303 && shareCookie.startsWith('__Host-turntable_share='));
+  check('share link signs in without a password', share.status === 303 && shareCookie.startsWith('__Host-needledrop_share='));
   check('share session can listen', (await gate('/', {headers: {cookie: shareCookie}})).status === 200);
   check('wrong share link is refused', (await gate('/listen/' + 'x'.repeat(43))).status === 404);
   check('search engines are told to stay out', String(anon.headers['x-robots-tag']).includes('noindex'));
+
+  console.log('\nStatic Pages live demo (CC0)');
+  await run('build-pages.mjs', [], {});
+  const siteDir = path.join(root, 'site');
+  const siteHtml = readFileSync(path.join(siteDir, 'index.html'), 'utf8');
+  const poolMatch = siteHtml.match(/<script type="application\/json" id="startup-pool">([\s\S]*?)<\/script>/);
+  const siteTracks = poolMatch ? JSON.parse(poolMatch[1]).tracks : [];
+  check('static site has 12 CC0 tracks across 3 artists', siteTracks.length === 12 && new Set(siteTracks.map(t => t.artistName)).size === 3);
+  check('static site sets data-demo="1" and .nojekyll', siteHtml.includes('data-demo="1"') && existsSync(path.join(siteDir, '.nojekyll')));
+  check('static audio and cover files exist for every track', siteTracks.every(t =>
+    existsSync(path.join(siteDir, t.url.split('?')[0])) && existsSync(path.join(siteDir, t.coverArt))
+  ));
 } catch (error) {
   failed++;
   console.error(error);

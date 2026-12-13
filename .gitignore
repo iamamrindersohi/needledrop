@@ -2,7 +2,11 @@
 /music/
 /data/
 /demo/
+/demo-cc0/data/
+/demo-cc0/player.json
+/site/
 *.mp3
+!demo-cc0/**/*.mp3
 *.m4a
 *.aac
 *.flac

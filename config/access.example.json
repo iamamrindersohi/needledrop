@@ -1,5 +1,5 @@
 {
-  "siteName": "Music",
+  "siteName": "NeedleDrop",
   "tagline": "Your private music library.",
   "hosts": ["music.example.com", "my-server.tailnet-name.ts.net:8445"],
   "allowQuickTunnel": false,

@@ -1,13 +1,12 @@
 [Unit]
-Description=Turntable access gateway (password and share links, 127.0.0.1:4690)
-After=network.target turntable.service
-Wants=turntable.service
+Description=NeedleDrop music player (serves the app and your music on 127.0.0.1:4680)
+After=network.target
 
 [Service]
-User=turntable
-Group=turntable
-WorkingDirectory=/opt/turntable
-ExecStart=/usr/bin/node /opt/turntable/access.mjs
+User=needledrop
+Group=needledrop
+WorkingDirectory=/opt/needledrop
+ExecStart=/usr/bin/node /opt/needledrop/server.mjs
 Restart=on-failure
 RestartSec=3
 UMask=0077

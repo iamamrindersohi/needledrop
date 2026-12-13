@@ -1,21 +1,20 @@
-# Deploy on a Linux server
+# Deploy on a Linux Server
 
-This guide puts Turntable on any Linux machine with systemd: a free cloud VM (Oracle Cloud *Always Free*,
-Google Cloud, …), a home server, or a Raspberry Pi. You'll end up with:
+Deploy NeedleDrop on any Linux machine with systemd (Oracle Cloud *Always Free*, Hetzner, DigitalOcean, home server, or Raspberry Pi). You get:
 
-- the player and the password gate running as two background services that restart on their own,
-- your site on your own domain through Cloudflare Tunnel, or only on your devices through Tailscale,
-- **no open ports**: both services listen on `127.0.0.1` and the tunnel connects outwards.
+- `needledrop` and `needledrop-access` running as hardened systemd services (`User=needledrop`, `ProtectSystem=strict`, `ProtectHome=true`),
+- **zero exposed Node ports**: both processes bind to `127.0.0.1` only,
+- optional direct **Caddy HTTP/3 + BBR kernel tuning** for fastest mobile playback, or zero-open-port **Cloudflare Tunnel / Tailscale**.
 
 ```mermaid
 flowchart LR
-    phone["Phone / laptop"] -- HTTPS --> edge{{"Cloudflare edge<br/>or Tailscale"}}
-    edge -- "outbound tunnel" --> gate["turntable-access<br/>127.0.0.1:4690"]
-    gate --> player["turntable<br/>127.0.0.1:4680"]
-    player --> files[("/opt/turntable<br/>music · data · config")]
+    phone["Phone / Desktop"] -- "HTTPS / HTTP/3" --> edge{{"Direct Caddy TLS<br/>or Tunnel / Tailscale"}}
+    edge --> gate["needledrop-access<br/>127.0.0.1:4690"]
+    gate --> player["needledrop<br/>127.0.0.1:4680"]
+    player --> files[("/opt/needledrop<br/>music · data · config")]
 ```
 
-## 1. Install Node.js and the app
+## 1. Install Node.js and NeedleDrop
 
 Node.js 20.11 or newer (22 LTS recommended). On Ubuntu or Debian:
 
@@ -26,70 +25,69 @@ sudo apt-get install -y nodejs
 node --version
 ```
 
-Get Turntable and install it to `/opt/turntable`:
+Clone NeedleDrop and install it to `/opt/needledrop` (pass `--with-net-tuning` to apply TCP BBR + 7.5 MB HTTP/3 UDP buffers):
 
 ```bash
-git clone https://github.com/iamamrindersohi/turntable-music-player.git
-cd turntable-music-player
-sudo ./deploy/install.sh
+git clone https://github.com/iamamrindersohi/needledrop.git
+cd needledrop
+sudo ./deploy/install.sh --with-net-tuning
 ```
 
-The installer creates a `turntable` system user, copies the app to `/opt/turntable`, installs the library
-builder's one dependency, and registers two services: `turntable` and `turntable-access`.
-
-## 2. Settings and password
+## 2. Settings and Password
 
 ```bash
-sudo -u turntable node /opt/turntable/setup.mjs
+sudo -u needledrop node /opt/needledrop/setup.mjs
 ```
 
-It asks for the site name, a password, the web addresses you'll use (step 5), and whether to make a share link.
-Only a salted hash of the password is saved, in `/opt/turntable/config/access.json` (readable only by `turntable`).
+Follow the prompts for your site name, password, allowed hostnames (Step 5), and optional share link. Only a 600,000-round PBKDF2-SHA256 hash is stored in `/opt/needledrop/config/access.json` (`0600` owned by `needledrop`).
 
-## 3. Add your music
+## 3. Add Your Music
 
-Copy your music into `/opt/turntable/music/`, one folder per artist (see the
-[naming rules](../README.md#use-your-own-music)). From your computer, for example:
+Copy your folders into `/opt/needledrop/music/`, one directory per artist (see [naming rules](../README.md#use-your-own-music)):
 
 ```bash
 rsync -av --progress ~/Music/ you@your-server:/tmp/music-upload/
 ```
 
-then on the server:
+Move into place, set ownership so hard-linking works, and build the catalog:
 
 ```bash
-sudo rsync -a /tmp/music-upload/ /opt/turntable/music/ && rm -rf /tmp/music-upload
-sudo chown -R turntable:turntable /opt/turntable/music
-sudo -u turntable npm --prefix /opt/turntable run build
+sudo rsync -a /tmp/music-upload/ /opt/needledrop/music/ && rm -rf /tmp/music-upload
+sudo chown -R needledrop:needledrop /opt/needledrop/music
+sudo -u needledrop npm --prefix /opt/needledrop run build
 ```
 
-> `chown` matters: Linux only lets the `turntable` user hard-link files it owns. Without it, the builder copies
-> each song instead, which works but uses twice the disk space.
+> `chown` enables hard links from `music/` into `data/stream-cache/`, avoiding duplicate disk usage.
 
-## 4. Start it
+## 4. Start the Services
 
 ```bash
-sudo systemctl enable --now turntable turntable-access
-curl http://127.0.0.1:4680/health        # {"ok":true,"tracks":…}
+sudo systemctl enable --now needledrop needledrop-access
+curl http://127.0.0.1:4680/health        # {"ok":true,"tracks":...}
 ```
 
-Logs: `journalctl -u turntable -u turntable-access -f`
+Logs: `journalctl -u needledrop -u needledrop-access -f`
 
-## 5. Reach it from anywhere
+## 5. Put It Online
 
-### Option A: your own domain with Cloudflare Tunnel (free)
+### Option A: Direct Caddy HTTPS + HTTP/3 (Fastest)
 
-Your domain needs to use Cloudflare DNS.
+If your server has a public IP and ports `80/tcp`, `443/tcp`, and `443/udp` open, direct TLS via [Caddy](https://caddyserver.com/) avoids reverse-proxy detouring (measured `0.28 s` to first 256 KB vs `2–5 s` behind free edge proxies) and speaks HTTP/3 natively:
 
-1. In the Cloudflare dashboard: **Zero Trust → Networks → Tunnels → Create a tunnel → Cloudflared**, name it `turntable`.
-2. Follow the install command it shows for your server (it runs `cloudflared service install <token>`).
-3. Under **Public hostname**, add `music.example.com` → service **HTTP** → `127.0.0.1:4690`.
-4. Add `music.example.com` to the web addresses: `sudo -u turntable node /opt/turntable/setup.mjs`, then
-   `sudo systemctl restart turntable-access`.
+1. Point an **A record** (DNS-only, no proxy) from `music.example.com` to your server's IP.
+2. Copy [`deploy/caddy/Caddyfile.example`](../deploy/caddy/Caddyfile.example) to `/etc/caddy/Caddyfile`, replace `music.example.com` with your domain, and reload Caddy (`sudo systemctl reload caddy`). Notice `flush_interval -1` streams audio immediately without proxy buffering.
+3. Verify `deploy/sysctl/90-needledrop-net.conf` is installed (`--with-net-tuning` above) and restart Caddy so `quic-go` picks up the 7.5 MB UDP buffers (`sysctl net.ipv4.tcp_congestion_control net.core.rmem_max`).
+4. Add `music.example.com` to `hosts` via `sudo -u needledrop node /opt/needledrop/setup.mjs` and restart `needledrop-access`.
 
-Every response from Turntable is marked `private`, so Cloudflare passes your music through without storing it.
+### Option B: Cloudflare Tunnel (Zero Open Ports)
 
-### Option B: only your own devices with Tailscale (free)
+1. In Cloudflare Zero Trust → **Networks → Tunnels → Create a tunnel → Cloudflared**, create a tunnel and install its connector on your server.
+2. Add a **Public Hostname** (`music.example.com` → `HTTP` → `127.0.0.1:4690`).
+3. Add `music.example.com` in `setup.mjs` and run `sudo systemctl restart needledrop-access`.
+
+Every response from `access.mjs` sets `Cache-Control: private` so shared proxies never cache your audio.
+
+### Option C: Tailscale (Private Devices Only)
 
 ```bash
 curl -fsSL https://tailscale.com/install.sh | sh
@@ -98,51 +96,35 @@ sudo tailscale serve --bg --https=8445 http://127.0.0.1:4690
 tailscale serve status        # shows https://<machine>.<tailnet>.ts.net:8445
 ```
 
-Add `<machine>.<tailnet>.ts.net:8445` to the web addresses in `setup.mjs`, and restart `turntable-access`.
-Only devices signed in to your tailnet can open it.
-
-### Option C: a temporary link to try it
-
-```bash
-cloudflared tunnel --url http://127.0.0.1:4690
-```
-
-Set *Allow temporary trycloudflare.com addresses* to yes in `setup.mjs`. The address changes every time
-cloudflared restarts, and phones then need to sign in again. Use A or B for everyday listening.
+Add `<machine>.<tailnet>.ts.net:8445` to `setup.mjs` and restart `needledrop-access`.
 
 ## Updating
 
 ```bash
-cd turntable-music-player
+cd needledrop
 git pull
-sudo ./deploy/install.sh        # keeps config, music and data; restarts and checks health
+sudo ./deploy/install.sh
 ```
 
-Phones swap in the new version in the background the next time the app is opened.
+Running apps swap in updated assets automatically on the next page load without interrupting active playback.
 
-## Adding music later
+## Adding Music Later
 
-Copy the new folders into `/opt/turntable/music/`, `chown` them, then
-`sudo -u turntable npm --prefix /opt/turntable run build`. No restart needed.
-
-## Backups
-
-Back up `/opt/turntable/music/` and `/opt/turntable/config/`. Everything in `data/` is rebuilt by `npm run build`.
-A simple nightly copy to another machine:
+Copy new artist/album folders into `/opt/needledrop/music/`, fix ownership, and rebuild:
 
 ```bash
-rsync -a --delete you@your-server:/opt/turntable/music/ /backups/turntable/music/
+sudo chown -R needledrop:needledrop /opt/needledrop/music
+sudo -u needledrop npm --prefix /opt/needledrop run build
 ```
 
-`config/` holds the password hash and the session key: keep that copy private.
+No service restart required — `server.mjs` detects `catalog.json` updates automatically and pre-warms compressed responses in the background.
 
 ## Troubleshooting
 
-| You see | Try |
+| Symptom | Fix |
 |---|---|
-| `403` in the browser | The address isn't in *web addresses*. Re-run `setup.mjs`, then `sudo systemctl restart turntable-access` |
-| "No songs yet" | `sudo -u turntable npm --prefix /opt/turntable run build` and check its warnings |
-| Builder says it *copied* songs | `sudo chown -R turntable:turntable /opt/turntable/music`, then build again |
-| A song won't play on iPhone | OGG/Opus isn't supported on older Safari. Use MP3, M4A or FLAC |
-| Signed out after a while | Sessions last 30 days. Changing the session key or the quick-tunnel address also signs everyone out |
-| Services won't start | `journalctl -u turntable -u turntable-access -n 50` |
+| `403` in browser | Add the hostname (without `https://`) in `setup.mjs`, then `sudo systemctl restart needledrop-access` |
+| `No songs yet` | Run `sudo -u needledrop npm --prefix /opt/needledrop run build` and inspect warnings |
+| Builder says it *copied* instead of hard-linking | Run `sudo chown -R needledrop:needledrop /opt/needledrop/music` and rebuild |
+| HTTP/3 capped around 1–3 MB/s | Install `deploy/sysctl/90-needledrop-net.conf`, run `sudo sysctl --system`, and restart Caddy |
+| Services fail to start | Check `journalctl -u needledrop -u needledrop-access -n 50` |

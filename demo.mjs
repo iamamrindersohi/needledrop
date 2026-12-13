@@ -2,7 +2,8 @@
 // npm run demo: make a small, royalty-free demo library (songs synthesized right here, generated
 // cover art, three made-up artists), build it and start the player on http://localhost:4680.
 //
-//   npm run demo                 build and start
+//   npm run demo                 build synthetic library and start
+//   npm run demo -- --cc0        start with the bundled CC0 public-domain library (demo-cc0/)
 //   npm run demo -- --no-start   only build (used by the tests)
 //   npm run demo -- --fresh      regenerate the demo songs
 // Everything lives in demo/ (git-ignored). Your own music and config are never touched.
@@ -306,16 +307,23 @@ const run = (script, env) =>
   });
 
 const port = Number(process.env.PORT || 4680);
-const configPath = path.join(demoDir, 'player.json');
-mkdirSync(demoDir, {recursive: true});
-writeFileSync(configPath, JSON.stringify({siteName: 'Turntable', musicDir: 'demo/music', dataDir: 'demo/data', port}, null, 2));
+const useCc0 = args.has('--cc0') && existsSync(path.join(root, 'demo-cc0', 'music'));
+const activeDemoDir = useCc0 ? path.join(root, 'demo-cc0') : demoDir;
+const configPath = path.join(activeDemoDir, 'player.json');
+mkdirSync(activeDemoDir, {recursive: true});
+writeFileSync(configPath, JSON.stringify({
+  siteName: 'NeedleDrop',
+  musicDir: useCc0 ? 'demo-cc0/music' : 'demo/music',
+  dataDir: useCc0 ? 'demo-cc0/data' : 'demo/data',
+  port
+}, null, 2));
 
-if (args.has('--fresh') || !existsSync(musicDir)) {
+if (!useCc0 && (args.has('--fresh') || !existsSync(musicDir))) {
   console.log('Making demo songs and covers (about 20 short, royalty-free tracks)...');
   console.log(`  ${generate()} songs written to demo/music`);
 }
-await run('build.mjs', {TURNTABLE_CONFIG: configPath});
+await run('build.mjs', {NEEDLEDROP_CONFIG: configPath});
 if (!args.has('--no-start')) {
   console.log(`\nDemo ready: open http://localhost:${port}/  (Ctrl+C to stop)\n`);
-  await run('server.mjs', {TURNTABLE_CONFIG: configPath, PORT: String(port)});
+  await run('server.mjs', {NEEDLEDROP_CONFIG: configPath, PORT: String(port)});
 }

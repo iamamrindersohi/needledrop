@@ -1,7 +1,7 @@
 {
-  "name": "turntable-music-player",
-  "version": "1.0.0",
-  "description": "A fast, private, self-hosted music player for your own library. Vinyl turntable UI, installable on phones, full-quality audio, password and share-link access.",
+  "name": "needledrop",
+  "version": "1.1.0",
+  "description": "Zero-buffer personal music player for your own library. Tactile vinyl turntable UI, two-ahead device pre-caching, instant ~0.1 s skips, HTTP/3 + BBR tuning, installable PWA, and private access gateway.",
   "license": "MIT",
   "type": "module",
   "private": true,
@@ -10,15 +10,27 @@
   },
   "scripts": {
     "demo": "node demo.mjs",
+    "demo:cc0": "node demo.mjs --cc0",
     "setup": "node setup.mjs",
     "build": "node build.mjs",
+    "build:pages": "node build-pages.mjs",
     "start": "node server.mjs",
     "access": "node access.mjs",
     "test": "node test/run.mjs",
-    "check": "node --check server.mjs && node --check access.mjs && node --check build.mjs && node --check setup.mjs && node --check demo.mjs && node --check public/app.js && node --check public/queue.js && node --check public/sw.js"
+    "check": "node --check server.mjs && node --check access.mjs && node --check build.mjs && node --check setup.mjs && node --check demo.mjs && node --check build-pages.mjs && node --check public/app.js && node --check public/queue.js && node --check public/sw.js"
   },
   "dependencies": {
     "music-metadata": "11.16.1"
   },
-  "keywords": ["music", "player", "self-hosted", "pwa", "audio", "streaming", "turntable", "vinyl"]
+  "keywords": [
+    "music-player",
+    "self-hosted",
+    "vinyl",
+    "turntable",
+    "zero-buffering",
+    "pwa",
+    "audio-streaming",
+    "cache-storage",
+    "http3"
+  ]
 }

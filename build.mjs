@@ -25,7 +25,7 @@ const flag = name => {
   const i = args.indexOf(name);
   return i >= 0 ? args[i + 1] : undefined;
 };
-const configPath = process.env.TURNTABLE_CONFIG || path.join(root, 'config', 'player.json');
+const configPath = process.env.NEEDLEDROP_CONFIG || process.env.TURNTABLE_CONFIG || path.join(root, 'config', 'player.json');
 const config = existsSync(configPath) ? JSON.parse(await readFile(configPath, 'utf8')) : {};
 const musicDir = path.resolve(root, flag('--music') || config.musicDir || 'music');
 const dataDir = path.resolve(root, flag('--data') || config.dataDir || 'data');
@@ -112,6 +112,7 @@ async function findFolderCover(dir) {
 // Covers are stored once by content hash, so a whole album shares one file.
 const bigCovers = new Set();
 const coversInUse = new Set(); // every cover a song can fall back to, even if an album cover wins today
+const coverWrites = new Map();
 async function storeCover(bytes, ext, source) {
   const id = hash(bytes) + '.' + ext;
   coversInUse.add(id);
@@ -121,8 +122,16 @@ async function storeCover(bytes, ext, source) {
   }
   const target = path.join(coverDir, id);
   if (!existsSync(target)) {
-    await writeFile(target + '.tmp', bytes);
-    await rename(target + '.tmp', target);
+    let writing = coverWrites.get(id);
+    if (!writing) {
+      const tmp = `${target}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
+      writing = (async () => {
+        await writeFile(tmp, bytes);
+        await rename(tmp, target);
+      })();
+      coverWrites.set(id, writing);
+    }
+    await writing;
   }
   return id;
 }
@@ -193,7 +202,7 @@ async function mapLimit(items, limit, fn) {
   return results;
 }
 
-async function buildRelease({artistName, artistKey, files, release, folderCover}) {
+async function buildRelease({artistName, artistKey, files, release, folderCover, trackOverrides = {}}) {
   const folderCoverId = folderCover ? await storeCover(await readFile(folderCover), coverExt(path.extname(folderCover)), path.relative(musicDir, folderCover)) : null;
   const probed = await mapLimit(files, 4, async ({file, disc}) => {
     const kind = path.extname(file).slice(1).toLowerCase();
@@ -201,7 +210,15 @@ async function buildRelease({artistName, artistKey, files, release, folderCover}
     const id = hash('track:' + rel);
     const {meta, changed} = await probe(file, id, kind);
     const fromName = parseFileName(path.basename(file));
-    return {id, kind, rel, meta, changed, disc: meta.disc || disc || fromName.disc || 1, order: meta.track || fromName.order, title: meta.title || fromName.title, year: meta.year || fromName.year};
+    const ov = trackOverrides[path.basename(file)] || {};
+    return {
+      id, kind, rel, meta, changed,
+      disc: meta.disc || disc || fromName.disc || 1,
+      order: ov.order ?? meta.track ?? fromName.order,
+      title: ov.title || meta.title || fromName.title,
+      artist: ov.artist || meta.artist || artistName,
+      year: ov.year || meta.year || fromName.year
+    };
   });
   probed.sort((a, b) => a.disc - b.disc || (a.order ?? 1e6) - (b.order ?? 1e6) || collator.compare(a.title, b.title));
 
@@ -213,7 +230,7 @@ async function buildRelease({artistName, artistKey, files, release, folderCover}
     return {
       id: p.id,
       title: p.title,
-      artist: p.meta.artist || artistName,
+      artist: p.artist || artistName,
       artistKey,
       artistName,
       album: type === 'Single' ? p.title : release.name,
@@ -266,22 +283,28 @@ async function main() {
         if (!files.length) continue;
         const folderCover = await findFolderCover(full);
         if (/^singles?$/i.test(entry.name.trim())) {
+          let singlesTracks = {};
+          try {
+            singlesTracks = JSON.parse(await readFile(path.join(full, 'release.json'), 'utf8')).tracks || {};
+          } catch {
+            /* no override */
+          }
           // Each single may have its own cover file named like the song ("Song.jpg").
           for (const single of files) {
             const own = path.join(path.dirname(single.file), path.basename(single.file).replace(/\.[^.]+$/, ''));
             const cover = ['.jpg', '.jpeg', '.png', '.webp'].map(ext => own + ext).find(existsSync) || folderCover;
-            tracks.push(...await buildRelease({artistName, artistKey, files: [single], release: null, folderCover: cover}));
+            tracks.push(...await buildRelease({artistName, artistKey, files: [single], release: null, folderCover: cover, trackOverrides: singlesTracks}));
           }
           continue;
         }
         let release = parseReleaseFolder(entry.name);
         try {
-          // Optional release.json in the folder overrides anything: {"name", "year", "type": "Album|EP|Single"}
+          // Optional release.json in the folder overrides anything: {"name", "year", "type", "tracks"}
           release = {...release, ...JSON.parse(await readFile(path.join(full, 'release.json'), 'utf8'))};
         } catch {
           /* no override */
         }
-        tracks.push(...await buildRelease({artistName, artistKey, files, release, folderCover}));
+        tracks.push(...await buildRelease({artistName, artistKey, files, release, folderCover, trackOverrides: release.tracks || {}}));
       }
     }
     for (const single of looseSingles) {

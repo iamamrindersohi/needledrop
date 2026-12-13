@@ -1,22 +1,22 @@
-// Turntable access gateway: the only part that faces the internet (through a Cloudflare Tunnel or
-// Tailscale). Visitors need the password or a share link; everything else is proxied to server.mjs.
-// Create its config with: npm run setup-access
+// NeedleDrop access gateway: the only part that faces the internet (through Caddy, Cloudflare Tunnel,
+// or Tailscale). Visitors need the password or a share link; everything else is proxied to server.mjs.
+// Create its config with: npm run setup
 import http from 'node:http';
 import path from 'node:path';
 import {readFile} from 'node:fs/promises';
 import {createHash, createHmac, timingSafeEqual, randomBytes, pbkdf2} from 'node:crypto';
 import {promisify} from 'node:util';
 
-const configPath = process.env.TURNTABLE_ACCESS_CONFIG || path.join(import.meta.dirname, 'config', 'access.json');
+const configPath = process.env.NEEDLEDROP_ACCESS_CONFIG || process.env.TURNTABLE_ACCESS_CONFIG || path.join(import.meta.dirname, 'config', 'access.json');
 const config = JSON.parse(await readFile(configPath, 'utf8'));
 for (const key of ['passwordHash', 'passwordSalt', 'sessionKey']) {
-  if (!config[key]) throw new Error(`${configPath} is missing "${key}". Run: npm run setup-access`);
+  if (!config[key]) throw new Error(`${configPath} is missing "${key}". Run: npm run setup`);
 }
-const cookieName = '__Host-turntable_session';
-const shareCookieName = '__Host-turntable_share';
+const cookieName = '__Host-needledrop_session';
+const shareCookieName = '__Host-needledrop_share';
 const loginPath = '/__login';
 const sharePath = '/listen/';
-const siteName = String(config.siteName || 'Music');
+const siteName = String(config.siteName || 'NeedleDrop');
 const tagline = String(config.tagline || 'Your private music library.');
 const playerPort = config.playerPort || 4680;
 const accessPort = config.accessPort || 4690;
@@ -34,13 +34,25 @@ const equal = (a, b) => a.length === b.length && timingSafeEqual(Buffer.from(a),
 const sign = value => createHmac('sha256', config.sessionKey).update(value).digest('hex');
 let failures = [];
 
+// Signed-in devices stay signed in for a year, renewed at most once a week while active.
+const SESSION_MS = 365 * 86400000;
+const RENEW_WHEN_LEFT_MS = 358 * 86400000;
+
+function sessionCookie(name) {
+  const payload = (Date.now() + SESSION_MS) + '.' + randomBytes(16).toString('hex');
+  const signed = name === shareCookieName ? 'share:' + payload : payload;
+  return `${name}=${payload}.${sign(signed)}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=${SESSION_MS / 1000}`;
+}
+
+// Returns the session's expiry time (ms) when genuine and unexpired, otherwise 0.
 function validSession(req, name = cookieName) {
   const cookie = (req.headers.cookie || '').split(';').map(s => s.trim()).find(s => s.startsWith(name + '='));
-  if (!cookie) return false;
+  if (!cookie) return 0;
   const [expiry, nonce, signature] = cookie.slice(name.length + 1).split('.');
   const payload = expiry + '.' + nonce;
   const signed = name === shareCookieName ? 'share:' + payload : payload;
-  return Boolean(signature && /^[a-f0-9]{64}$/.test(signature) && Number(expiry) > Date.now() && equal(signature, sign(signed)));
+  const ok = signature && /^[a-f0-9]{64}$/.test(signature) && Number(expiry) > Date.now() && equal(signature, sign(signed));
+  return ok ? Number(expiry) : 0;
 }
 
 function page(res, code, message = '') {
@@ -138,11 +150,7 @@ function share(req, res) {
   const reqPath = req.url.split('?')[0];
   const token = reqPath.slice(sharePath.length);
   if (!/^[A-Za-z0-9_-]{32,100}$/.test(token) || !equal(digest(token), config.shareKeyHash)) return false;
-  const payload = (Date.now() + 30 * 86400000) + '.' + randomBytes(16).toString('hex');
-  redirect(res, '/', {
-    'Set-Cookie': shareCookieName + '=' + payload + '.' + sign('share:' + payload) + '; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=2592000',
-    'Referrer-Policy': 'no-referrer'
-  });
+  redirect(res, '/', {'Set-Cookie': sessionCookie(shareCookieName), 'Referrer-Policy': 'no-referrer'});
   return true;
 }
 
@@ -170,10 +178,7 @@ async function login(req, res, publicHost) {
   failures.push(Date.now());
   if (!equal(await passwordDigest(password), config.passwordHash)) return page(res, 401, 'Incorrect password.');
   failures = [];
-  const payload = (Date.now() + 30 * 86400000) + '.' + randomBytes(16).toString('hex');
-  return redirect(res, '/', {
-    'Set-Cookie': cookieName + '=' + payload + '.' + sign(payload) + '; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=2592000'
-  });
+  return redirect(res, '/', {'Set-Cookie': sessionCookie(cookieName)});
 }
 
 // Reuse loopback connections to the player instead of opening one per request.
@@ -191,9 +196,11 @@ function privateCacheControl(value) {
 // Only answer for the hostnames you configured (your domain, your Tailscale name) and localhost.
 const allowedHosts = new Set([...(config.hosts || []), 'localhost:' + accessPort, '127.0.0.1:' + accessPort]);
 const quickTunnelPattern = /^[a-z0-9-]+\.trycloudflare\.com$/;
-function resolvePublicHost(host) {
+function resolvePublicHost(rawHost) {
+  // HTTP/2 reverse proxies (such as Caddy) may spell out :443 on the Host header.
+  const host = String(rawHost || '').replace(/:443$/, '');
   if (allowedHosts.has(host)) return host;
-  if (config.allowQuickTunnel && quickTunnelPattern.test(host || '')) return host;
+  if (config.allowQuickTunnel && quickTunnelPattern.test(host)) return host;
   return null;
 }
 
@@ -218,8 +225,16 @@ http.createServer(async (req, res) => {
     }
     if (reqPath === loginPath) return await login(req, res, publicHost);
     const publicBrandAsset = ['GET', 'HEAD'].includes(req.method) && ['/apple-touch-icon.png', '/icon-192.png', '/icon-512.png', '/manifest.webmanifest', '/favicon.ico'].includes(reqPath);
-    if (!publicBrandAsset && !validSession(req) && !(config.shareKeyHash && validSession(req, shareCookieName))) {
+    const loginExpiry = validSession(req);
+    const shareExpiry = !loginExpiry && config.shareKeyHash ? validSession(req, shareCookieName) : 0;
+    if (!publicBrandAsset && !loginExpiry && !shareExpiry) {
       return redirect(res, loginPath);
+    }
+    // Restart the year on page loads (not on every song request), at most once a week.
+    let renewCookie = null;
+    if (reqPath === '/' && req.method === 'GET') {
+      if (loginExpiry && loginExpiry - Date.now() < RENEW_WHEN_LEFT_MS) renewCookie = sessionCookie(cookieName);
+      else if (shareExpiry && shareExpiry - Date.now() < RENEW_WHEN_LEFT_MS) renewCookie = sessionCookie(shareCookieName);
     }
 
     const headers = {
@@ -241,6 +256,7 @@ http.createServer(async (req, res) => {
       delete responseHeaders.connection;
       delete responseHeaders['keep-alive'];
       responseHeaders['cache-control'] = privateCacheControl(reply.headers['cache-control']);
+      if (renewCookie) responseHeaders['set-cookie'] = [...(reply.headers['set-cookie'] || []), renewCookie];
       res.writeHead(reply.statusCode, responseHeaders);
       reply.pipe(res);
     });

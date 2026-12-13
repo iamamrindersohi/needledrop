@@ -1,0 +1,10 @@
+{
+  "name": "Cafe & City",
+  "year": 2021,
+  "type": "Album",
+  "tracks": {
+    "01 - Mellow Cafe Vibe.mp3": { "title": "Mellow Cafe Vibe", "artist": "John Bartmann" },
+    "02 - Du Nord Station Bustle.mp3": { "title": "Du Nord Station Bustle", "artist": "John Bartmann" },
+    "03 - Nova Serenade.mp3": { "title": "Nova Serenade", "artist": "John Bartmann" }
+  }
+}

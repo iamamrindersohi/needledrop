@@ -1,107 +1,89 @@
-# How Turntable works
+# How NeedleDrop Works
 
-Notes for anyone who wants to change or extend it. The whole app is plain Node.js and browser JavaScript:
-no framework, no bundler, no database.
+Engineering notes for anyone inspecting, benchmarking, or extending NeedleDrop. The entire server and client stack is plain Node.js and native browser ES modules — zero runtime npm dependencies on the server, zero frontend framework, zero bundler, and zero database.
 
-## The three programs
+## Visual Architecture
 
-```mermaid
-flowchart TB
-    subgraph build["npm run build (when music changes)"]
-        M[("music/")] --> BU["build.mjs"]
-        BU --> C["data/catalog.json<br/>one entry per song"]
-        BU --> SC["data/stream-cache/<br/>&lt;id&gt;.mp3 (hard link) + &lt;id&gt;.json"]
-        BU --> CV["data/covers/<br/>&lt;hash&gt;.jpg"]
-    end
-    subgraph run["Always running"]
-        AC["access.mjs :4690"] -->|"signed-in requests,<br/>keep-alive"| SV["server.mjs :4680"]
-        SV --> C & SC & CV
-    end
-    Internet((Tunnel)) --> AC
-```
+<img src="images/architecture-stack.svg" alt="NeedleDrop system architecture and loopback security boundary" width="100%">
 
-### `build.mjs`: the library builder
+## Zero-Buffer Playback Pipeline
 
-1. Walks `music/<Artist>/<Release>/…` (and loose singles), reads tags with
-   [music-metadata](https://github.com/borewit/music-metadata).
-2. Gives each song a stable id: a hash of its path inside `music/`.
-3. Hard-links the file to `data/stream-cache/<id>.<ext>` (copies if linking isn't possible) and writes
-   `<id>.json` with its size, mtime and parsed tags. Next build, unchanged files are skipped without opening them.
-4. Stores covers once by content hash, so an album with twelve songs has one cover file.
-5. Writes `catalog.json` atomically (temp file and rename), then deletes stream and cover files that nothing uses.
+Most web audio players either stream every track cold (stalling whenever mobile bandwidth fluctuates) or build a bloated offline sync client. NeedleDrop keeps playback instantaneous on every device — including iOS Safari and cellular links — with a disciplined four-stage client engine:
 
-A song in `catalog.json`:
+<img src="images/zero-buffer-engine.svg" alt="NeedleDrop sequential two-ahead Cache Storage playback pipeline" width="100%">
+
+### Why each safeguard exists
+
+1. **`cache: 'no-store'` on prefetch (`public/app.js`):** Browsers allow only one HTTP cache writer per URL at a time. When prefetching used the default HTTP cache, pressing **Next** mid-prefetch forced `<audio>` to stall until the entire background fetch completed (measured `1.46 s` buffering vs `0.26 s` with `cache: 'no-store'`). Finished files are persisted directly into Cache Storage (`needledrop-audio-v1`), so the HTTP cache is unnecessary for preloads.
+2. **Sequential lead gate (`currentSongSettled()`):** Background downloading never starts until the active track is `100%` buffered or holds a `>= 20 s` buffer lead after `>= 3 s` of playback. Downloading two tracks simultaneously halves throughput and causes micro-stalls on constrained mobile lines.
+3. **Two-ahead promotion (`secondUpcomingTrack()`):** Once `N+1` finishes into Cache Storage and its `blob:` URL is pre-armed on the standby `<audio>` element, `N+2` is prefetched too — making consecutive skips instant (`~0.11 s`).
+4. **Bandwidth yielding (`stopBackgroundDownload()`):** Whenever a non-cached track must stream immediately, or stalls mid-song (`onwaiting`), background preloading aborts immediately so the active stream gets 100% of the socket.
+5. **500 ms buffering debounce (`showBufferingSoon()`):** New tracks naturally take `100–300 ms` for first bytes; NeedleDrop waits `500 ms` before showing `"Buffering…"` or halting the platter spin so healthy starts stay visually glass-smooth.
+6. **3 s dead-line watchdog (`watchForStall()`):** Tracks `onprogress` timestamps (`lastDataAt`). Zero incoming bytes for `3 s` (common when phones switch between Wi-Fi/5G or proxy exits) triggers immediate reconnect; slow-but-progressing connections get up to `8 s`.
+7. **Service Worker Static Routing (`public/sw.js`):** On Chrome/Edge 123+, `event.addRoutes()` routes `/api/*`, `/listen/*`, and `/__login` straight to the network, bypassing a sleeping Service Worker thread completely.
+
+## The Four Programs
+
+### 1. `build.mjs` — Incremental Library Indexer
+
+1. Walks `music/<Artist>/<Release>/…` (plus `Singles/`, multi-disc `CD 1/` sub-folders, and optional `release.json` overrides), reading tags via [music-metadata](https://github.com/borewit/music-metadata).
+2. Assigns each track a deterministic `id` derived from its relative path inside `music/`.
+3. Hard-links each original file into `data/stream-cache/<id>.<ext>` (falling back to copy across filesystems) and writes `<id>.json` with size, mtime, and parsed metadata. Subsequent builds skip unchanged tracks without reading audio headers.
+4. Stores album artwork once by content hash in `data/covers/`, using race-free atomic temp writes.
+5. Atomically swaps `data/catalog.json` and prunes orphaned streams and covers.
 
 ```json
 {
-  "id": "c6OxAaU38-YJJ6KI",
-  "title": "Neon Harbor",
-  "artist": "Velvet Orbit",
-  "artistKey": "velvet-orbit",
-  "artistName": "Velvet Orbit",
-  "album": "Midnight Signals",
-  "releaseName": "Midnight Signals",
+  "id": "IsWK7A0IPfeMxxyK",
+  "title": "Mellow Cafe Vibe",
+  "artist": "John Bartmann",
+  "artistKey": "john-bartmann",
+  "artistName": "John Bartmann",
+  "album": "Cafe & City",
+  "releaseName": "Cafe & City",
   "releaseType": "Album",
-  "releaseYear": 2025,
+  "releaseYear": 2021,
   "trackOrder": 1,
-  "duration": 32,
-  "coverArt": "r7XIfNpgpxfPHvmk.png",
-  "contentType": "audio/wav",
-  "suffix": "wav"
+  "duration": 100,
+  "coverArt": "UMo4vISiM1S-z3BZ.png",
+  "contentType": "audio/mpeg",
+  "suffix": "mp3"
 }
 ```
 
-### `server.mjs`: the player server
+### 2. `server.mjs` — Zero-Dependency Player Server
 
-| Route | Response | Cache-Control |
+| Route | Response | Cache Policy |
 |---|---|---|
-| `/` | The app page with the whole song list embedded as JSON, built and brotli/gzip-compressed **once per library version** | `private, no-cache, no-transform` + ETag (`304` on repeat visits) |
-| `/app.js?v=<hash>`, `/style.css?v=…`, `/queue.js?v=…` | Static files, compressed once at start-up. The server writes the hashes into the page, so there are no manual version bumps | `private, max-age=31536000, immutable` |
-| `/api/stream/<id>?v=<version>` | The original audio file, with byte ranges for seeking. `v` comes from the file's size and mtime, so a changed file gets a new URL | `private, max-age=31536000, immutable` |
-| `/api/cover/<file>` | Cover image | `private, max-age=86400` |
-| `/api/pool` | The song list as JSON (used when the page has none embedded) | `private, no-cache` + ETag |
-| `/api/playlists`, `/api/playlists/<artist>` | One list per artist, plus *All Music* | `private, no-store` |
+| `/` | HTML shell with embedded JSON catalog, built & Brotli-11 compressed **once per catalog version** | `private, no-cache, no-transform` + `ETag` (`304` on revisit) + `X-Build` |
+| `app.js?v=<hash>`, `style.css?v=…`, `queue.js?v=…` | Pre-compressed static ES modules with content-hashed URLs | `private, max-age=31536000, immutable` |
+| `/api/stream/<id>?v=<v>` | Original audio file with `Accept-Ranges: bytes` (`206` seeking, `416` bounds) | `private, max-age=31536000, immutable` |
+| `/api/cover/<file>` | Cover image (`png` / `webp` / `jpeg`) with in-memory LRU cache | `private, max-age=86400` + `ETag` |
+| `/api/pool` | Pre-compressed JSON catalog | `private, no-cache, no-transform` + `ETag` |
+| `/api/playlists`, `/api/playlists/<artist>` | Auto-discovered artist groups + *All Music* | `private, no-store` |
 | `/health` | `{"ok": true, "tracks": N}` | `no-store` |
 
-It answers only to `localhost` / `127.0.0.1` host names (plus `trustedHosts`), so it can't be reached around the
-gateway even if a port is exposed by mistake. It reloads `catalog.json` when the file changes and pre-builds the
-compressed page in the background, so the first visitor after a rebuild doesn't wait for compression.
+`server.mjs` binds only to `127.0.0.1` (`listenHost`), enforces a loopback/trusted-host check (`403` otherwise), polls `catalog.json` mtime every 15 s in the background (`warmCatalog()`), and pre-warms Brotli/Gzip buffers so the first visitor after a library rebuild pays zero compression cost.
 
-### `access.mjs`: the gateway
+### 3. `access.mjs` — Zero-Dependency Auth Gateway
 
-- `/__login`: sign-in page and form (same-origin `POST` only, 8 failures per minute max, PBKDF2 check).
-- `/listen/<token>`: share link. The token's SHA-256 is compared in constant time, then a share session starts.
-- Everything else needs a valid session cookie (HMAC-SHA256 signed, 30 days) and is proxied to the player.
-- Responses keep the player's caching but are always forced to `private`, so a CDN never stores them.
-- Host names outside the allow-list get `403`. `X-Robots-Tag: noindex` everywhere, and `robots.txt` disallows all.
+- `/__login`: Apple-styled dark sign-in form (same-origin `POST` CSRF guard, max 8 failed attempts/min, PBKDF2-SHA256 600,000 iterations).
+- `/listen/<token>`: Passwordless share link verified via SHA-256 + `crypto.timingSafeEqual`.
+- Rolling 1-year `__Host-` session cookies (`Secure`, `HttpOnly`, `SameSite=Lax`, renewed at most once weekly on `GET /`).
+- Reuses persistent HTTP keep-alive sockets (`maxSockets: 256`) to `server.mjs`, strips session cookies upstream, forces `Cache-Control: private` on every reply, normalizes `:443` `Host` headers from HTTP/2 proxies, and sets `X-Robots-Tag: noindex, nofollow, noarchive` + `robots.txt` disallow-all.
 
-## In the browser
+### 4. `build-pages.mjs` — Static Live Demo Exporter
 
-| File | Role |
-|---|---|
-| `index.html` | Markup and inline SVG for the turntable. The server fills in the site name and song list |
-| `app.js` | Player, queue, library drawer, artist switches, theme colours, Media Session, device song cache |
-| `queue.js` | Shuffle and album/EP grouping helpers |
-| `style.css` | All styling. Theme colours are registered custom properties so they animate between songs |
-| `sw.js` | Service worker: serves the saved page instantly and refreshes it in the background. It never touches audio |
+Compiles the 12 verified CC0 tracks in `demo-cc0/` alongside the real `public/` modules into a zero-backend static site (`site/`) for GitHub Pages, proving that the exact same Cache Storage + dual-`<audio>` engine runs smoothly over plain HTTPS.
 
-### Playback engine
-
-- Two `<audio>` elements: the active one and a standby one that's swapped in for gapless-feeling skips.
-- When a song starts, the **next song is downloaded in full** into Cache Storage (`turntable-audio-v1`) and played
-  later from a `blob:` URL. Skips, replays and seeks then need no network at all, on every browser including iOS Safari.
-- The 30 most recently used songs are kept. Older ones are removed.
-- If a saved copy fails to play, the player falls back to streaming the same original file.
-- Stalls are retried on the same full-quality file. There is no lower-quality fallback by design.
-- Nothing autoplays: at launch the player only reads the first song's metadata.
-
-## Making changes
+## Development Workflow
 
 ```bash
-npm run demo          # a library to work with on http://localhost:4680
-npm run check         # syntax check
-npm test              # end-to-end tests against the demo
+npm run demo          # Fast 19-track synthetic local library at http://localhost:4680
+npm run demo:cc0      # Start local server with the 12 CC0 tracks at http://localhost:4680
+npm run build:pages   # Build static GitHub Pages bundle into site/
+npm run check         # Syntax-check every JS module
+npm test              # 33-assertion end-to-end suite (server, gateway, pages bundle)
 ```
 
-After editing files in `public/`, restart `server.mjs`: it hashes and compresses them at start-up.
-Bump `SHELL_CACHE` in `sw.js` only when you change the service worker's own logic.
+After editing files in `public/`, restart `server.mjs` so startup asset hashes and pre-compressed Brotli/Gzip buffers regenerate automatically.

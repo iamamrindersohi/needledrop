@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 450" width="1120" height="450" role="img" aria-label="NeedleDrop System Architecture">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0b0d13"/>
+      <stop offset="100%" stop-color="#121520"/>
+    </linearGradient>
+    <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#7c879d"/>
+    </marker>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Inter, sans-serif; }
+      .mono { font-family: "SF Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+      .title { font-size: 21px; font-weight: 700; fill: #f5f5f7; letter-spacing: -0.4px; }
+      .sub { font-size: 13px; fill: #9ca3af; }
+      .zone { font-size: 11px; font-weight: 700; letter-spacing: 0.9px; fill: #94a3b8; }
+      .box-t { font-size: 15px; font-weight: 650; fill: #f8fafc; }
+      .box-m { font-size: 11.5px; fill: #93c5fd; }
+      .box-b { font-size: 12px; fill: #9ca3af; }
+    </style>
+  </defs>
+
+  <rect width="1120" height="450" rx="20" fill="url(#bg)"/>
+  <rect x="0.75" y="0.75" width="1118.5" height="448.5" rx="19.5" fill="none" stroke="rgba(255,255,255,0.11)" stroke-width="1.5"/>
+
+  <text x="36" y="44" class="sans title">System Architecture &amp; Security Boundary</text>
+  <text x="36" y="67" class="sans sub">Loopback-isolated services with zero-dependency HTTP/range serving and strict private caching headers</text>
+
+  <!-- Client -->
+  <rect x="36" y="96" width="224" height="218" rx="14" fill="#151926" stroke="rgba(255,255,255,0.1)"/>
+  <text x="54" y="122" class="mono zone" style="fill:#c084fc">DEVICE / BROWSER</text>
+  <text x="54" y="148" class="sans box-t">NeedleDrop PWA</text>
+  <text x="54" y="170" class="mono box-m">public/app.js · sw.js</text>
+  <text x="54" y="198" class="sans box-b">• Embedded JSON catalog</text>
+  <text x="54" y="218" class="sans box-b">• Dual &lt;audio&gt; swap engine</text>
+  <text x="54" y="238" class="sans box-b">• 30-track Cache Storage</text>
+  <text x="54" y="258" class="sans box-b">• Static Routing SW</text>
+  <text x="54" y="278" class="sans box-b">• Lock-screen MediaSession</text>
+
+  <path d="M 262 204 L 292 204" stroke="#7c879d" stroke-width="1.8" marker-end="url(#arr)"/>
+  <text x="262" y="192" class="mono" style="font-size:10px;fill:#9ca3af">HTTPS</text>
+
+  <!-- Edge -->
+  <rect x="298" y="96" width="222" height="218" rx="14" fill="#151926" stroke="rgba(255,255,255,0.1)"/>
+  <text x="316" y="122" class="mono zone" style="fill:#38bdf8">EDGE / TRANSPORT</text>
+  <text x="316" y="148" class="sans box-t">Caddy / Tunnel</text>
+  <text x="316" y="170" class="mono box-m">HTTP/3 + BBR + Tailscale</text>
+  <text x="316" y="198" class="sans box-b">• Direct Caddy TLS + HTTP/3</text>
+  <text x="316" y="218" class="sans box-b">• Or zero-open-port</text>
+  <text x="316" y="235" class="sans box-b">  Cloudflare / Tailscale</text>
+  <text x="316" y="258" class="sans box-b">• flush_interval -1</text>
+  <text x="316" y="278" class="sans box-b">• 7.5 MB UDP buffers</text>
+
+  <path d="M 522 204 L 552 204" stroke="#7c879d" stroke-width="1.8" marker-end="url(#arr)"/>
+
+  <!-- Server Frame -->
+  <rect x="558" y="88" width="526" height="332" rx="16" fill="#10141f" stroke="rgba(52,211,153,0.28)" stroke-dasharray="5 4"/>
+  <text x="576" y="112" class="mono zone" style="fill:#34d399">HOST LOOPBACK ONLY (127.0.0.1 · HARDENED SYSTEMD)</text>
+
+  <!-- Access Gateway -->
+  <rect x="576" y="128" width="234" height="186" rx="12" fill="#171c2b" stroke="rgba(255,255,255,0.1)"/>
+  <text x="594" y="152" class="mono zone" style="fill:#fbbf24">GATEWAY :4690</text>
+  <text x="594" y="176" class="sans box-t">access.mjs</text>
+  <text x="594" y="198" class="mono box-m">0 npm dependencies</text>
+  <text x="594" y="224" class="sans box-b">• PBKDF2-SHA256 (600k)</text>
+  <text x="594" y="244" class="sans box-b">• Share links (/listen/token)</text>
+  <text x="594" y="264" class="sans box-b">• 1-yr HMAC __Host- cookie</text>
+  <text x="594" y="284" class="sans box-b">• Forces Cache-Control: private</text>
+
+  <path d="M 812 220 L 836 220" stroke="#7c879d" stroke-width="1.8" marker-end="url(#arr)"/>
+
+  <!-- Player Server -->
+  <rect x="842" y="128" width="224" height="186" rx="12" fill="#171c2b" stroke="rgba(255,255,255,0.1)"/>
+  <text x="860" y="152" class="mono zone" style="fill:#34d399">PLAYER :4680</text>
+  <text x="860" y="176" class="sans box-t">server.mjs</text>
+  <text x="860" y="198" class="mono box-m">0 npm dependencies</text>
+  <text x="860" y="224" class="sans box-b">• Pre-built Brotli-11 shell</text>
+  <text x="860" y="244" class="sans box-b">• ETag 304 + X-Build</text>
+  <text x="860" y="264" class="sans box-b">• 206 byte-range original</text>
+  <text x="860" y="284" class="sans box-b">• Content-hashed JS/CSS</text>
+
+  <!-- Storage / Builder -->
+  <rect x="576" y="330" width="490" height="72" rx="12" fill="#141926" stroke="rgba(255,255,255,0.08)"/>
+  <text x="594" y="352" class="mono zone" style="fill:#93c5fd">INDEXER &amp; HARD-LINK CACHE</text>
+  <text x="594" y="374" class="mono box-m" style="font-size:10.6px;fill:#e5e7eb">music/&lt;Artist&gt;/&lt;Album&gt;/ -&gt; build.mjs -&gt; data/{catalog.json, stream-cache/, covers/}</text>
+  <text x="594" y="392" class="sans box-b" style="font-size:11px">Incremental mtime skip · hard-links audio (0 extra disk) · SHA-256 cover dedup</text>
+
+  <!-- Static Pages Callout -->
+  <rect x="36" y="330" width="484" height="72" rx="12" fill="#131724" stroke="rgba(255,255,255,0.08)"/>
+  <text x="54" y="352" class="mono zone" style="fill:#34d399">STATIC DEMO MODE (GITHUB PAGES)</text>
+  <text x="54" y="374" class="mono box-m" style="font-size:11px;fill:#e5e7eb">npm run build:pages  -&gt;  site/ (100% static HTML + CC0 audio)</text>
+  <text x="54" y="392" class="sans box-b" style="font-size:11px">Runs the exact NeedleDrop player &amp; Cache Storage engine with zero backend</text>
+</svg>

@@ -1,0 +1,102 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 470" width="1120" height="470" role="img" aria-label="NeedleDrop Measured Performance Benchmarks">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0b0d13"/>
+      <stop offset="100%" stop-color="#121520"/>
+    </linearGradient>
+    <linearGradient id="barFast" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#34d399"/>
+      <stop offset="100%" stop-color="#2dd4bf"/>
+    </linearGradient>
+    <linearGradient id="barViolet" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#a78bfa"/>
+      <stop offset="100%" stop-color="#38bdf8"/>
+    </linearGradient>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Inter, sans-serif; }
+      .mono { font-family: "SF Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+      .title { font-size: 21px; font-weight: 700; fill: #f5f5f7; letter-spacing: -0.4px; }
+      .sub { font-size: 13px; fill: #9ca3af; }
+      .kpi-val { font-size: 28px; font-weight: 700; fill: #f5f5f7; letter-spacing: -0.6px; }
+      .kpi-lbl { font-size: 12px; fill: #9ca3af; }
+      .kpi-tag { font-size: 11px; font-weight: 600; fill: #34d399; }
+      .sec-title { font-size: 14px; font-weight: 650; fill: #f3f4f6; }
+      .row-lbl { font-size: 12.5px; fill: #d1d5db; }
+      .row-val { font-size: 12px; font-weight: 600; fill: #f5f5f7; }
+      .row-muted { font-size: 12px; fill: #9ca3af; }
+    </style>
+  </defs>
+
+  <rect width="1120" height="470" rx="20" fill="url(#bg)"/>
+  <rect x="0.75" y="0.75" width="1118.5" height="468.5" rx="19.5" fill="none" stroke="rgba(255,255,255,0.11)" stroke-width="1.5"/>
+
+  <!-- Header -->
+  <text x="36" y="44" class="sans title">Measured Speed &amp; Network Benchmarks</text>
+  <text x="36" y="67" class="sans sub">Production measurements across direct HTTPS/HTTP3 + BBR server tuning and client Cache Storage engine</text>
+
+  <!-- 4 Top KPI Cards -->
+  <rect x="36" y="92" width="248" height="106" rx="14" fill="#151926" stroke="rgba(255,255,255,0.09)"/>
+  <text x="56" y="120" class="mono kpi-tag">CACHED SKIP</text>
+  <text x="56" y="156" class="sans kpi-val">~0.11 s</text>
+  <text x="56" y="179" class="sans kpi-lbl">Instant blob: URL swap (~0.15 s live)</text>
+
+  <rect x="302" y="92" width="248" height="106" rx="14" fill="#151926" stroke="rgba(255,255,255,0.09)"/>
+  <text x="322" y="120" class="mono kpi-tag" style="fill:#60a5fa">FIRST AUDIO PAYLOAD</text>
+  <text x="322" y="156" class="sans kpi-val">0.28 s</text>
+  <text x="322" y="179" class="sans kpi-lbl">First 256 KB · 0.13 s TTFB (was 2–5 s)</text>
+
+  <rect x="568" y="92" width="248" height="106" rx="14" fill="#151926" stroke="rgba(255,255,255,0.09)"/>
+  <text x="588" y="120" class="mono kpi-tag" style="fill:#c084fc">REPEAT PAGE LOAD</text>
+  <text x="588" y="156" class="sans kpi-val">0 B</text>
+  <text x="588" y="179" class="sans kpi-lbl">304 Not Modified · 23 KB Br first visit</text>
+
+  <rect x="834" y="92" width="250" height="106" rx="14" fill="#151926" stroke="rgba(255,255,255,0.09)"/>
+  <text x="854" y="120" class="mono kpi-tag" style="fill:#fbbf24">HTTP/3 THROUGHPUT</text>
+  <text x="854" y="156" class="sans kpi-val">5–6.5 MB/s</text>
+  <text x="854" y="179" class="sans kpi-lbl">BBR + 7.5 MB UDP buffers (was 1.2–3)</text>
+
+  <!-- Left Comparison Panel: Skip & First-Audio Latency -->
+  <rect x="36" y="218" width="514" height="222" rx="14" fill="#131724" stroke="rgba(255,255,255,0.08)"/>
+  <text x="56" y="248" class="sans sec-title">Latency Before vs. After Optimization (lower is faster)</text>
+
+  <!-- Bar 1 -->
+  <text x="56" y="278" class="sans row-lbl">First 256 KB audio (Proxy tunnel vs Direct Caddy HTTP/3)</text>
+  <rect x="56" y="288" width="336" height="10" rx="5" fill="#2a2f42"/>
+  <text x="402" y="297" class="mono row-muted">3.50 s avg (2–5 s)</text>
+  <rect x="56" y="303" width="34" height="10" rx="5" fill="url(#barFast)"/>
+  <text x="98" y="312" class="mono row-val" style="fill:#6ee7b7">0.28 s (12x faster)</text>
+
+  <!-- Bar 2 -->
+  <text x="56" y="344" class="sans row-lbl">Pressing Next during preload (HTTP cache lock vs no-store)</text>
+  <rect x="56" y="354" width="280" height="10" rx="5" fill="#2a2f42"/>
+  <text x="346" y="363" class="mono row-muted">1.46 s (blocked)</text>
+  <rect x="56" y="369" width="50" height="10" rx="5" fill="url(#barFast)"/>
+  <text x="114" y="378" class="mono row-val" style="fill:#6ee7b7">0.26 s (5.6x faster)</text>
+
+  <!-- Bar 3 -->
+  <text x="56" y="408" class="sans row-lbl">Next track from two-ahead device Cache Storage (blob:)</text>
+  <rect x="56" y="418" width="22" height="10" rx="5" fill="url(#barFast)"/>
+  <text x="86" y="427" class="mono row-val" style="fill:#6ee7b7">~0.11 s (zero network round-trips)</text>
+
+  <!-- Right Comparison Panel: Shell Footprint & Server Stack -->
+  <rect x="570" y="218" width="514" height="222" rx="14" fill="#131724" stroke="rgba(255,255,255,0.08)"/>
+  <text x="590" y="248" class="sans sec-title">Shell Payload &amp; Server Efficiency</text>
+
+  <!-- Shell compression -->
+  <text x="590" y="278" class="sans row-lbl">Embedded HTML shell + catalog (demo library)</text>
+  <rect x="590" y="288" width="350" height="10" rx="5" fill="#2a2f42"/>
+  <text x="950" y="297" class="mono row-muted">111 KB raw</text>
+  <rect x="590" y="303" width="72" height="10" rx="5" fill="url(#barViolet)"/>
+  <text x="670" y="312" class="mono row-val" style="fill:#c4b5fd">23 KB pre-compressed Brotli-11</text>
+
+  <!-- HTTP/3 throughput -->
+  <text x="590" y="344" class="sans row-lbl">HTTP/3 QUIC song download speed (4 MB cap vs 7.5 MB)</text>
+  <rect x="590" y="354" width="160" height="10" rx="5" fill="#2a2f42"/>
+  <text x="760" y="363" class="mono row-muted">1.2–3.0 MB/s</text>
+  <rect x="590" y="369" width="350" height="10" rx="5" fill="url(#barFast)"/>
+  <text x="948" y="378" class="mono row-val" style="fill:#6ee7b7">5.0–6.5 MB/s</text>
+
+  <!-- Runtime specs -->
+  <text x="590" y="408" class="sans row-lbl">Server runtime footprint</text>
+  <text x="590" y="427" class="mono row-val" style="font-size:11px;fill:#93c5fd">0 runtime deps · precompressed once · hard-linked audio cache</text>
+</svg>

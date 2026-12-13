@@ -1,0 +1,23 @@
+# Optional direct HTTPS / HTTP/3 front door with Caddy (fastest path: skips reverse-proxy detouring).
+# Caddy obtains and renews Let's Encrypt TLS certificates automatically and speaks HTTP/1.1, HTTP/2 and HTTP/3.
+# Replace music.example.com with your domain, copy to /etc/caddy/Caddyfile, and reload Caddy.
+
+music.example.com {
+	# Optional audio-transfer log (duration, byte size, protocol) for diagnosing slow mobile links.
+	@notaudio not path /api/stream/*
+	log_skip @notaudio
+	log {
+		output file /var/log/caddy/needledrop-audio.log {
+			roll_size 10MiB
+			roll_keep 2
+		}
+		format json
+	}
+
+	header Strict-Transport-Security "max-age=31536000"
+
+	reverse_proxy 127.0.0.1:4690 {
+		# Stream audio bytes immediately as they arrive without buffering chunks in the proxy.
+		flush_interval -1
+	}
+}

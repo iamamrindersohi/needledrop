@@ -1,4 +1,4 @@
-/* Turntable player. Theme colours are registered so they glide between songs. */
+/* NeedleDrop player. Theme colours are registered so they glide between songs. */
 @property --top    { syntax: '<color>'; inherits: true; initial-value: #443654; }
 @property --bottom { syntax: '<color>'; inherits: true; initial-value: #111216; }
 @property --art-a  { syntax: '<color>'; inherits: true; initial-value: #e4b6e4; }

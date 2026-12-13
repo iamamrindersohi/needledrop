@@ -1,0 +1,133 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 520" width="1120" height="520" role="img" aria-label="NeedleDrop Zero-Buffer Playback Engine Pipeline">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0b0d13"/>
+      <stop offset="100%" stop-color="#121520"/>
+    </linearGradient>
+    <radialGradient id="glowL" cx="18%" cy="22%" r="48%">
+      <stop offset="0%" stop-color="#a855f7" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#a855f7" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowR" cx="84%" cy="76%" r="52%">
+      <stop offset="0%" stop-color="#10b981" stop-opacity="0.15"/>
+      <stop offset="100%" stop-color="#10b981" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="cardGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1a1f2e" stop-opacity="0.95"/>
+      <stop offset="100%" stop-color="#131724" stop-opacity="0.95"/>
+    </linearGradient>
+    <linearGradient id="accentCard" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#132a23" stop-opacity="0.96"/>
+      <stop offset="100%" stop-color="#111b22" stop-opacity="0.96"/>
+    </linearGradient>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#7c879d"/>
+    </marker>
+    <marker id="arrowGreen" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#34d399"/>
+    </marker>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Inter, sans-serif; }
+      .mono { font-family: "SF Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+      .title { font-size: 21px; font-weight: 700; fill: #f5f5f7; letter-spacing: -0.4px; }
+      .sub { font-size: 13px; fill: #9ca3af; }
+      .step-num { font-size: 11px; font-weight: 700; letter-spacing: 0.9px; fill: #c084fc; }
+      .step-num-green { font-size: 11px; font-weight: 700; letter-spacing: 0.9px; fill: #34d399; }
+      .card-title { font-size: 15px; font-weight: 650; fill: #f5f5f7; }
+      .card-body { font-size: 12.2px; fill: #9ca3af; }
+      .code { font-size: 11.2px; fill: #e5e7eb; }
+      .pill-text { font-size: 11px; font-weight: 600; fill: #e5e7eb; }
+      .foot-title { font-size: 13px; font-weight: 650; fill: #f3f4f6; }
+      .foot-body { font-size: 12px; fill: #9ca3af; }
+    </style>
+  </defs>
+
+  <rect width="1120" height="520" rx="20" fill="url(#bg)"/>
+  <rect width="1120" height="520" rx="20" fill="url(#glowL)"/>
+  <rect width="1120" height="520" rx="20" fill="url(#glowR)"/>
+  <rect x="0.75" y="0.75" width="1118.5" height="518.5" rx="19.5" fill="none" stroke="rgba(255,255,255,0.11)" stroke-width="1.5"/>
+
+  <!-- Header -->
+  <text x="36" y="44" class="sans title">Zero-Buffer Playback Pipeline</text>
+  <text x="36" y="67" class="sans sub">Sequential two-ahead device caching with HTTP-cache isolation and instant standby &lt;audio&gt; promotion</text>
+  <rect x="920" y="28" width="164" height="30" rx="15" fill="rgba(52,211,153,0.12)" stroke="rgba(52,211,153,0.35)"/>
+  <circle cx="937" cy="43" r="4" fill="#34d399"/>
+  <text x="950" y="47" class="mono pill-text" style="fill:#6ee7b7">Next skip: ~0.10 s</text>
+
+  <!-- Stage 1 -->
+  <rect x="36" y="96" width="234" height="236" rx="14" fill="url(#cardGrad)" stroke="rgba(255,255,255,0.1)"/>
+  <text x="56" y="122" class="mono step-num">01 · STREAMING PRIORITY</text>
+  <text x="56" y="146" class="sans card-title">Active Track Owns Line</text>
+  <text x="56" y="168" class="sans card-body">Current song streams original</text>
+  <text x="56" y="185" class="sans card-body">audio via HTTP 206 ranges.</text>
+  <rect x="54" y="204" width="198" height="58" rx="8" fill="#0c0f18" stroke="rgba(255,255,255,0.08)"/>
+  <text x="66" y="225" class="mono code" style="fill:#c084fc">stopBackgroundDownload()</text>
+  <text x="66" y="244" class="sans card-body" style="font-size:11.3px">Aborts prefetch on stream start</text>
+  <text x="66" y="256" class="sans card-body" style="font-size:11.3px">or stall (saves relayed links)</text>
+  <text x="56" y="294" class="sans card-body">0.5 s debounce prevents false</text>
+  <text x="56" y="311" class="sans card-body">"Buffering…" flash at track start</text>
+
+  <path d="M 272 214 L 298 214" stroke="#7c879d" stroke-width="1.8" marker-end="url(#arrow)"/>
+
+  <!-- Stage 2 -->
+  <rect x="304" y="96" width="234" height="236" rx="14" fill="url(#cardGrad)" stroke="rgba(255,255,255,0.1)"/>
+  <text x="324" y="122" class="mono step-num">02 · LEAD GATE</text>
+  <text x="324" y="146" class="sans card-title">Wait Until Settled</text>
+  <text x="324" y="168" class="sans card-body">Never competes with Track N</text>
+  <text x="324" y="185" class="sans card-body">during initial startup burst.</text>
+  <rect x="322" y="204" width="198" height="66" rx="8" fill="#0c0f18" stroke="rgba(255,255,255,0.08)"/>
+  <text x="334" y="225" class="mono code" style="fill:#93c5fd">currentSongSettled()</text>
+  <text x="334" y="244" class="mono code" style="font-size:10.8px;fill:#9ca3af">buffered &gt;= 100%  OR</text>
+  <text x="334" y="260" class="mono code" style="font-size:10.8px;fill:#9ca3af">t &gt;= 3s &amp;&amp; lead &gt;= 20s</text>
+  <text x="324" y="294" class="sans card-body">After a stall, waits until 100%</text>
+  <text x="324" y="311" class="sans card-body">of Track N arrives before prefetch</text>
+
+  <path d="M 540 214 L 566 214" stroke="#7c879d" stroke-width="1.8" marker-end="url(#arrow)"/>
+
+  <!-- Stage 3 -->
+  <rect x="572" y="96" width="246" height="236" rx="14" fill="url(#cardGrad)" stroke="rgba(255,255,255,0.1)"/>
+  <text x="592" y="122" class="mono step-num">03 · TWO-AHEAD PREFETCH</text>
+  <text x="592" y="146" class="sans card-title">Cache Storage Pipeline</text>
+  <text x="592" y="168" class="sans card-body">Fetches N+1, then N+2 sequentially</text>
+  <text x="592" y="185" class="sans card-body">with HTTP-cache lock bypass.</text>
+  <rect x="590" y="204" width="210" height="66" rx="8" fill="#0c0f18" stroke="rgba(255,255,255,0.08)"/>
+  <text x="602" y="225" class="mono code" style="fill:#fcd34d">cache: 'no-store'</text>
+  <text x="602" y="244" class="sans card-body" style="font-size:11.2px">Bypasses single-writer HTTP lock</text>
+  <text x="602" y="259" class="mono code" style="font-size:10.8px;fill:#9ca3af">1.46 s -&gt; 0.26 s on skip</text>
+  <text x="592" y="294" class="sans card-body">Verifies full byte length, writes</text>
+  <text x="592" y="311" class="sans card-body">to Cache Storage (30-track LRU)</text>
+
+  <path d="M 820 214 L 846 214" stroke="#34d399" stroke-width="2" marker-end="url(#arrowGreen)"/>
+
+  <!-- Stage 4 -->
+  <rect x="852" y="96" width="232" height="236" rx="14" fill="url(#accentCard)" stroke="rgba(52,211,153,0.38)"/>
+  <text x="872" y="122" class="mono step-num-green">04 · INSTANT PROMOTION</text>
+  <text x="872" y="146" class="sans card-title">Standby &lt;audio&gt; Swap</text>
+  <text x="872" y="168" class="sans card-body">Promotes local blob: URL onto</text>
+  <text x="872" y="185" class="sans card-body">pre-armed standby element.</text>
+  <rect x="870" y="204" width="196" height="66" rx="8" fill="#0b1514" stroke="rgba(52,211,153,0.22)"/>
+  <text x="882" y="225" class="mono code" style="fill:#6ee7b7">standby.src = blobUrl</text>
+  <text x="882" y="244" class="sans card-body" style="font-size:11.2px">Zero network on Next / Seek</text>
+  <text x="882" y="259" class="sans card-body" style="font-size:11.2px">Works on iOS Safari &amp; offline</text>
+  <text x="872" y="294" class="sans card-body">If download ETA &lt; 0.5 s on skip,</text>
+  <text x="872" y="311" class="sans card-body">waits briefly instead of duplicating</text>
+
+  <!-- Bottom Recovery & Watchdog Bar -->
+  <rect x="36" y="356" width="1048" height="132" rx="14" fill="#10141f" stroke="rgba(255,255,255,0.09)"/>
+  <text x="56" y="384" class="mono step-num" style="fill:#93c5fd">RESILIENCE &amp; MOBILE SAFEGUARDS</text>
+
+  <rect x="56" y="400" width="318" height="70" rx="10" fill="#161b2a" stroke="rgba(255,255,255,0.06)"/>
+  <text x="72" y="424" class="sans foot-title">3 s Dead-Line Watchdog</text>
+  <text x="72" y="444" class="sans foot-body">No progress bytes for 3 s triggers immediate</text>
+  <text x="72" y="460" class="sans foot-body">reconnect (8 s ceiling for slow-but-alive links).</text>
+
+  <rect x="392" y="400" width="336" height="70" rx="10" fill="#161b2a" stroke="rgba(255,255,255,0.06)"/>
+  <text x="408" y="424" class="sans foot-title">Static Routing Service Worker</text>
+  <text x="408" y="444" class="sans foot-body">Chrome/Edge 123+ bypasses SW for /api/* and</text>
+  <text x="408" y="460" class="sans foot-body">audio so sleeping workers add 0 ms startup delay.</text>
+
+  <rect x="746" y="400" width="318" height="70" rx="10" fill="#161b2a" stroke="rgba(255,255,255,0.06)"/>
+  <text x="762" y="424" class="sans foot-title">Automatic Corruption Fallback</text>
+  <text x="762" y="444" class="sans foot-body">If a device blob fails playback, it is evicted</text>
+  <text x="762" y="460" class="sans foot-body">silently and resumes via original stream URL.</text>
+</svg>

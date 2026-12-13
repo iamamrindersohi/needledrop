@@ -7,6 +7,7 @@ import {
 } from './queue.js';
 
 const $ = id => document.getElementById(id);
+const isDemo = document.body.dataset.demo === '1';
 let audio = $('audio');
 let standby = $('standby');
 let allPool = [];
@@ -21,21 +22,36 @@ let retryCount = 0;
 let resumeAt = 0;
 let needsRetry = false;
 let isSeeking = false;
-let repeatMode = localStorage.getItem('turntable_repeat') === 'one' ? 'one' : 'off';
+let repeatMode = localStorage.getItem('needledrop_repeat') === 'one' ? 'one' : 'off';
 let queueMode = 'all';
 let currentTab = 'all';
 let selectedRelease = null;
-let volume = Number(localStorage.getItem('turntable_vol') ?? 1);
+let volume = Number(localStorage.getItem('needledrop_vol') ?? 1);
 if (!Number.isFinite(volume) || volume < 0 || volume > 1) volume = 1;
-let muted = localStorage.getItem('turntable_muted') === '1';
+let muted = localStorage.getItem('needledrop_muted') === '1';
 
 const NO_ARTIST_HINT = 'Turn on an artist above';
+let selectStartedAt = 0;
+let demoToastTimer = null;
+
+function setDemoNote(text, ttlMs = 3600) {
+  if (!isDemo) return;
+  clearTimeout(demoToastTimer);
+  const el = $('status');
+  if (!el) return;
+  el.textContent = text;
+  if (ttlMs > 0) {
+    demoToastTimer = setTimeout(() => {
+      if (el.textContent === text) el.textContent = '';
+    }, ttlMs);
+  }
+}
 
 // Artists come from the library itself (one per artist folder); only switched-off ones are stored.
 let artists = []; // [{key, label}]
 function loadEnabledArtists() {
   try {
-    const raw = JSON.parse(localStorage.getItem('turntable_artists') || 'null');
+    const raw = JSON.parse(localStorage.getItem('needledrop_artists') || 'null');
     if (raw && typeof raw === 'object') return raw;
   } catch {}
   return {};
@@ -60,19 +76,21 @@ const releaseLabel = track => {
 
 // Always the original full-quality file. ?v= changes when the file changes, so the browser may cache it forever.
 const streamUrl = track =>
-  '/api/stream/' + encodeURIComponent(track.id) + '?v=' + encodeURIComponent(track.v || '0');
+  track.url || ('api/stream/' + encodeURIComponent(track.id) + '?v=' + encodeURIComponent(track.v || '0'));
+const coverUrl = file =>
+  !file ? '' : (file.includes('/') ? file : 'api/cover/' + encodeURIComponent(file));
 
 /* ---------- Instant playback: songs kept on this device ----------
- * While a song plays, the next one is downloaded in full quality and stored in Cache Storage.
+ * While a song plays, the next two are downloaded sequentially in full quality and stored in Cache Storage.
  * Playback then uses a local blob: URL, so skipping, replaying and seeking are instant on every
  * browser (iPhone included) and survive reloads. Songs not cached yet stream from the server. */
-const AUDIO_CACHE = 'turntable-audio-v1';
+const AUDIO_CACHE = 'needledrop-audio-v1';
 const AUDIO_CACHE_MAX = 30; // about 250 MB at 320 kbps
-const AUDIO_LRU_KEY = 'turntable_audio_lru';
+const AUDIO_LRU_KEY = 'needledrop_audio_lru';
 const canCacheAudio = typeof caches !== 'undefined' && window.isSecureContext && typeof URL.createObjectURL === 'function';
 const readyAudio = new Map(); // track id -> blob: URL in memory (current song and its neighbours)
 const warming = new Map(); // track id -> in-flight promise
-let download = null; // {id, controller} for the one full-song download allowed at a time
+let download = null; // {id, controller, received, total, startedAt} for the one full-song download allowed at a time
 
 function readLru() {
   try {
@@ -103,15 +121,37 @@ function warmTrack(track, allowDownload) {
     const cache = await caches.open(AUDIO_CACHE);
     const key = streamUrl(track);
     let response = await cache.match(key);
+    let downloadedNow = false;
     if (!response) {
       if (!allowDownload || download || onSlowOrSaverConnection()) return;
       const controller = new AbortController();
-      download = {id: track.id, controller};
+      const entry = {id: track.id, controller, received: 0, total: 0, startedAt: performance.now()};
+      download = entry;
       try {
-        const net = await fetch(key, {credentials: 'same-origin', signal: controller.signal});
+        // cache: 'no-store' keeps this download out of the browser's HTTP cache. Otherwise the browser lets
+        // only one request per URL write that cache at a time, so pressing Next while this song was still
+        // downloading made the player's own request wait for the WHOLE file (measured 1.46 s -> 0.26 s).
+        // The finished file is kept in Cache Storage below, so the HTTP cache is not needed for it.
+        const net = await fetch(key, {credentials: 'same-origin', cache: 'no-store', signal: controller.signal});
         const type = net.headers.get('content-type') || '';
         if (net.status !== 200 || net.redirected || !type.startsWith('audio/')) return;
-        const blob = await net.blob();
+        // Read it piece by piece so the player knows how far along it is (see downloadEta).
+        entry.total = Number(net.headers.get('content-length')) || 0;
+        let blob;
+        const reader = net.body?.getReader?.();
+        if (reader) {
+          const parts = [];
+          for (;;) {
+            const {done, value} = await reader.read();
+            if (done) break;
+            parts.push(value);
+            entry.received += value.byteLength;
+          }
+          if (entry.total && entry.received !== entry.total) return; // cut off: never keep half a song
+          blob = new Blob(parts, {type});
+        } else {
+          blob = await net.blob();
+        }
         if (!blob.size) return;
         response = new Response(blob, {headers: {'Content-Type': type, 'Content-Length': String(blob.size)}});
         try {
@@ -120,6 +160,7 @@ function warmTrack(track, allowDownload) {
           // Storage full: make room for next time; this song still plays from memory.
           await trimAudioCache(Math.floor(AUDIO_CACHE_MAX / 2));
         }
+        downloadedNow = true;
         trimAudioCache();
       } finally {
         if (download?.controller === controller) download = null;
@@ -127,10 +168,30 @@ function warmTrack(track, allowDownload) {
     }
     touchLru(track.id);
     const blob = await response.blob();
-    if (blob.size && !readyAudio.has(track.id)) readyAudio.set(track.id, URL.createObjectURL(blob));
+    if (blob.size && !readyAudio.has(track.id)) {
+      readyAudio.set(track.id, URL.createObjectURL(blob));
+      if (downloadedNow && isDemo && upcomingTrack()?.id === track.id && !$('status').textContent) {
+        setDemoNote(`Pre-cached "${songName(track)}" — ready for ~0.1 s skip`, 3200);
+      }
+    }
   })().catch(() => {}).finally(() => warming.delete(track.id));
   warming.set(track.id, job);
   return job;
+}
+
+// Seconds until the background download finishes (Infinity if unknown yet).
+function downloadEta(entry) {
+  if (!entry?.total || !entry.received) return Infinity;
+  const seconds = (performance.now() - entry.startedAt) / 1000;
+  return seconds > 0 ? (entry.total - entry.received) / (entry.received / seconds) : Infinity;
+}
+
+// A song that has to stream gets the whole connection: stop any background download. On a slow or
+// relayed line (e.g. iCloud Private Relay) two downloads at once made the playing song stall.
+function stopBackgroundDownload() {
+  if (!download) return;
+  download.controller.abort();
+  download = null;
 }
 
 // Drop cached songs that were rebuilt or removed, then the least recently played beyond the limit.
@@ -138,12 +199,15 @@ async function trimAudioCache(max = AUDIO_CACHE_MAX) {
   if (!canCacheAudio || !allPool.length) return;
   try {
     const cache = await caches.open(AUDIO_CACHE);
-    const current = new Map(allPool.map(t => [t.id, streamUrl(t)]));
+    const byTarget = new Map(allPool.map(t => {
+      const u = new URL(streamUrl(t), location.href);
+      return [u.pathname + u.search, t.id];
+    }));
     const live = [];
     for (const request of await cache.keys()) {
-      const url = new URL(request.url);
-      const id = decodeURIComponent(url.pathname.split('/').pop());
-      if (current.get(id) !== url.pathname + url.search) await cache.delete(request);
+      const u = new URL(request.url);
+      const id = byTarget.get(u.pathname + u.search);
+      if (!id) await cache.delete(request);
       else live.push({request, id});
     }
     const rank = id => audioLru.indexOf(id);
@@ -169,7 +233,7 @@ function forgetDeviceCopy(track) {
 
 // Keep blob URLs only for the songs around the current position (bounded memory).
 function releaseAudio() {
-  const keep = new Set([tracks[index - 1]?.id, tracks[index]?.id, tracks[index + 1]?.id]);
+  const keep = new Set([tracks[index - 1]?.id, tracks[index]?.id, tracks[index + 1]?.id, tracks[index + 2]?.id]);
   for (const [id, url] of readyAudio) {
     if (keep.has(id) || audio.getAttribute('src') === url || standby.getAttribute('src') === url) continue;
     URL.revokeObjectURL(url);
@@ -451,6 +515,25 @@ function clearStandby() {
 
 const upcomingTrack = () =>
   repeatMode === 'one' ? null : (tracks[index + 1] || (queueMode === 'album' ? tracks[0] : null));
+// The song after next, so skipping twice in a row is instant as well.
+const secondUpcomingTrack = () => {
+  if (repeatMode === 'one' || tracks.length < 3) return null;
+  return tracks[index + 2] || (queueMode === 'album' ? tracks[(index + 2) % tracks.length] : null);
+};
+
+// The current song has fully arrived (or has a long lead), so downloading the next one cannot slow it
+// down. Starting earlier made both downloads share the line: the next song took ~2.5x longer and the
+// current one could stall for a moment.
+// If this song already had to wait for data once, the line is slow right now: download nothing else
+// until the whole song has arrived.
+let slowLineGeneration = -1;
+function currentSongSettled() {
+  if (audio.paused || !audio.buffered.length || !Number.isFinite(audio.duration)) return false;
+  const end = audio.buffered.end(audio.buffered.length - 1);
+  if (end >= audio.duration - 0.5) return true;
+  if (slowLineGeneration === generation) return false;
+  return audio.currentTime >= 3 && end - audio.currentTime >= 20;
+}
 
 function prepareNext() {
   const track = upcomingTrack();
@@ -459,20 +542,19 @@ function prepareNext() {
     return;
   }
   if (canCacheAudio) {
+    const ahead = secondUpcomingTrack();
+    // A download for a song we skipped past is no longer useful.
+    if (download && ![tracks[index]?.id, track.id, ahead?.id].includes(download.id)) download.controller.abort();
     const ready = readyAudio.get(track.id);
     if (ready) {
       if (standby.getAttribute('src') !== ready) {
         standby.preload = 'auto';
         standby.src = ready;
       }
+      if (ahead && !readyAudio.has(ahead.id) && currentSongSettled()) warmTrack(ahead, true);
       return;
     }
-    // A download for a song we skipped past is no longer useful.
-    if (download && download.id !== track.id && download.id !== tracks[index]?.id) download.controller.abort();
-    if (audio.paused || !audio.buffered.length) return;
-    const end = audio.buffered.end(audio.buffered.length - 1);
-    // Start once the current song has a comfortable buffer, so its own start is never slowed down.
-    if (end - audio.currentTime < 20 && end < audio.duration - 0.5) return;
+    if (!currentSongSettled()) return;
     warmTrack(track, true).then(() => {
       if (readyAudio.has(track.id) && upcomingTrack()?.id === track.id) prepareNext();
     });
@@ -504,27 +586,57 @@ function useStandby() {
   return previous;
 }
 
+// Every new song briefly waits for its first bytes (0.1-0.3 s). Only say "Buffering…" and stop the disc
+// when a wait is real (over half a second), so a normal start never looks like buffering.
+let bufferingTimer = null;
+function showBufferingSoon() {
+  clearTimeout(bufferingTimer);
+  const element = audio;
+  const current = generation;
+  bufferingTimer = setTimeout(() => {
+    if (current !== generation || audio !== element || element.paused || element.readyState >= 3) return;
+    stopDiscSpin();
+    $('status').textContent = 'Buffering…';
+  }, 500);
+}
+function clearBuffering() {
+  clearTimeout(bufferingTimer);
+  bufferingTimer = null;
+  if ($('status').textContent === 'Buffering…') $('status').textContent = '';
+}
+
 function clearWatchdog() {
   clearTimeout(stallTimer);
   stallTimer = null;
 }
 
+// A connection that delivers nothing for 3 s is dead (e.g. a phone switching network or relay):
+// reconnect then. A slow connection that still delivers data gets up to 8 s before a reconnect.
+let lastDataAt = 0;
 function watchForStall() {
   if (stallTimer !== null) return;
   const current = generation;
   const element = audio;
   const position = element.currentTime;
-  stallTimer = setTimeout(() => {
+  const started = performance.now();
+  const check = () => {
     stallTimer = null;
     if (current !== generation || audio !== element || element.paused || element.ended) return;
     if (element.currentTime > position + 0.1) return;
-    recoverPlayback();
-  }, 6000);
+    const now = performance.now();
+    if (now - Math.max(lastDataAt, started) >= 3000 || now - started >= 8000) {
+      recoverPlayback();
+      return;
+    }
+    stallTimer = setTimeout(check, 500);
+  };
+  stallTimer = setTimeout(check, 3000);
 }
 
 function recoverPlayback() {
   clearWatchdog();
   clearStandby();
+  stopBackgroundDownload();
   const track = tracks[index];
   if (!track) return;
   if (retryCount >= 2) {
@@ -538,12 +650,14 @@ function recoverPlayback() {
   needsRetry = false;
   retryCount++;
   generation++;
+  slowLineGeneration = generation; // the line just failed: no background downloads until this song is in
   resumeAt = Number.isFinite(audio.currentTime) ? audio.currentTime : 0;
   audio.pause();
   // Retry the same full-quality song (never a lower bitrate): from the device if it is cached,
   // otherwise over a fresh connection.
   const cached = readyAudio.get(track.id);
-  audio.src = cached && audio.getAttribute('src') !== cached ? cached : streamUrl(track) + '&retry=' + generation;
+  const sep = streamUrl(track).includes('?') ? '&' : '?';
+  audio.src = cached && audio.getAttribute('src') !== cached ? cached : streamUrl(track) + sep + 'retry=' + generation;
   $('status').textContent = 'Reconnecting…';
   play();
 }
@@ -578,6 +692,7 @@ function armGestureUnlock() {
 async function play(fallback = null) {
   if (!tracks[index]) return;
   playRequested = true;
+  if (!selectStartedAt) selectStartedAt = performance.now();
   const current = generation;
   const element = audio;
   if (needsRetry) {
@@ -594,13 +709,15 @@ async function play(fallback = null) {
     updateControls();
     return;
   }
-  if (element.readyState < 2) $('status').textContent = 'Buffering…';
+  if (element.readyState < 2) showBufferingSoon();
   watchForStall();
   try {
     await element.play();
     if (current === generation && audio === element) {
       clearGestureUnlock();
-      $('status').textContent = '';
+      if ($('status').textContent === 'Buffering…' || $('status').textContent === 'Reconnecting…') {
+        $('status').textContent = '';
+      }
     }
   } catch (error) {
     if (current !== generation || audio !== element || error.name === 'AbortError') return;
@@ -636,11 +753,16 @@ const pausePlayback = () => {
 function selectTrack(autoPlay = true, direction = 0) {
   const track = tracks[index];
   if (!track) return;
+  selectStartedAt = autoPlay ? performance.now() : 0;
   const token = ++pendingSelect;
   // A song played before is probably on this device: load that copy first (a few ms) so it starts
-  // instantly. Only after the first Play of the session, so iOS still sees a direct tap for that one.
-  if (autoPlay && hasPlayed && canCacheAudio && !readyAudio.has(track.id) && audioLru.includes(track.id)) {
-    warmTrack(track, false).finally(() => {
+  // instantly. Same if its background download is about to finish (under half a second): waiting for it
+  // beats starting a second download of the same song. Only after the first Play of the session, so iOS
+  // still sees a direct tap for that one.
+  const almostSaved = download?.id === track.id && downloadEta(download) < 0.5;
+  if (autoPlay && hasPlayed && canCacheAudio && !readyAudio.has(track.id) && (almostSaved || audioLru.includes(track.id))) {
+    const giveUp = new Promise(resolve => setTimeout(resolve, almostSaved ? 1000 : 1500));
+    Promise.race([warmTrack(track, false), giveUp]).finally(() => {
       if (token === pendingSelect && tracks[index]?.id === track.id) selectTrackNow(track, autoPlay, direction);
     });
     return;
@@ -651,6 +773,7 @@ function selectTrack(autoPlay = true, direction = 0) {
 function selectTrackNow(track, autoPlay, direction) {
   generation++;
   clearWatchdog();
+  clearBuffering();
   clearGestureUnlock();
   retryCount = 0;
   resumeAt = 0;
@@ -670,9 +793,11 @@ function selectTrackNow(track, autoPlay, direction) {
   setProgressUI(0, 0);
   $('elapsed').textContent = '0:00';
   $('duration').textContent = time(track.duration);
-  $('status').textContent = '';
+  if (!isDemo || autoPlay) $('status').textContent = '';
   changeArtwork(direction);
 
+  // Streaming this song: it gets the whole connection (background downloads restart once it has arrived).
+  if (autoPlay && !source.startsWith('blob:')) stopBackgroundDownload();
   let fallback = null;
   if (standby.getAttribute('src') === source) {
     fallback = useStandby();
@@ -697,15 +822,18 @@ function selectTrackNow(track, autoPlay, direction) {
   updateControls();
   if (audio.readyState >= 1) updateMetadata();
   const label = $('disc').querySelector('.disc-label');
-  if (track.coverArt) label.style.setProperty('--cover', `url("/api/cover/${encodeURIComponent(track.coverArt)}")`);
+  const cover = coverUrl(track.coverArt);
+  if (cover) label.style.setProperty('--cover', `url("${cover}")`);
   else label.style.removeProperty('--cover');
   if ('mediaSession' in navigator && typeof MediaMetadata !== 'undefined') {
+    const artSrc = cover || 'icon-512.png';
+    const artType = /\.png$/i.test(artSrc) ? 'image/png' : /\.webp$/i.test(artSrc) ? 'image/webp' : 'image/jpeg';
     navigator.mediaSession.metadata = new MediaMetadata({
       title: songName(track),
       artist,
       album: info.releaseName === 'Single' ? artist : info.releaseName,
       // Album cover on the lock screen and in media notifications, when the library has one.
-      artwork: track.coverArt ? [{src: '/api/cover/' + encodeURIComponent(track.coverArt), sizes: '512x512'}] : []
+      artwork: [{src: artSrc, sizes: '512x512', type: artType}]
     });
   }
   if ($('drawer').classList.contains('is-open')) renderDrawer();
@@ -735,7 +863,7 @@ function toggleArtist(key) {
   if (isArtistOn(key)) enabledArtists[key] = false;
   else delete enabledArtists[key];
   try {
-    localStorage.setItem('turntable_artists', JSON.stringify(enabledArtists));
+    localStorage.setItem('needledrop_artists', JSON.stringify(enabledArtists));
   } catch {}
   syncArtistSwitches();
 
@@ -750,6 +878,7 @@ function toggleArtist(key) {
 
   if (!pool.length) {
     clearWatchdog();
+    clearBuffering();
     clearStandby();
     clearGestureUnlock();
     generation++;
@@ -851,7 +980,7 @@ function makeBadge(label, cover = '') {
     badge.textContent = text;
   } else if (cover) {
     badge.classList.add('has-cover');
-    badge.style.setProperty('--cover', `url("/api/cover/${encodeURIComponent(cover)}")`);
+    badge.style.setProperty('--cover', `url("${coverUrl(cover)}")`);
   } else {
     badge.textContent = text.slice(0, 2).toUpperCase();
   }
@@ -1091,7 +1220,7 @@ $('dice').onclick = rollDice;
 
 $('repeat').onclick = () => {
   repeatMode = repeatMode === 'one' ? 'off' : 'one';
-  localStorage.setItem('turntable_repeat', repeatMode);
+  localStorage.setItem('needledrop_repeat', repeatMode);
   if (isMobileOrTablet()) $('disc').classList.add('css-spin');
   applySavedSettings();
   clearStandby();
@@ -1099,15 +1228,15 @@ $('repeat').onclick = () => {
 
 $('mute').onclick = () => {
   muted = !muted;
-  localStorage.setItem('turntable_muted', muted ? '1' : '0');
+  localStorage.setItem('needledrop_muted', muted ? '1' : '0');
   applySavedSettings();
 };
 
 function setVolume(value) {
   volume = Math.max(0, Math.min(1, Math.round(Number(value) * 50) / 50));
   muted = volume === 0;
-  localStorage.setItem('turntable_vol', String(volume));
-  localStorage.setItem('turntable_muted', muted ? '1' : '0');
+  localStorage.setItem('needledrop_vol', String(volume));
+  localStorage.setItem('needledrop_muted', muted ? '1' : '0');
   applySavedSettings();
 }
 
@@ -1217,8 +1346,20 @@ for (const element of [audio, standby]) {
   };
   element.onplaying = () => {
     if (element !== audio) return;
+    clearBuffering();
+    retryCount = 0; // it plays again: a later drop gets fresh reconnect attempts
     if (!isSwapping) setPlayingVisuals(true);
-    $('status').textContent = '';
+    if (isDemo && selectStartedAt) {
+      const elapsed = Math.max(1, Math.round(performance.now() - selectStartedAt));
+      const fromCache = (element.getAttribute('src') || '').startsWith('blob:');
+      setDemoNote(fromCache
+        ? `Instant playback from device cache (${elapsed} ms)`
+        : `Streaming full-quality audio (${elapsed} ms) · pre-caching next`, 3600);
+      selectStartedAt = 0;
+    } else if (!isDemo) {
+      $('status').textContent = '';
+    }
+    updatePositionState();
     updateControls();
     watchForStall();
     prepareNext();
@@ -1229,6 +1370,8 @@ for (const element of [audio, standby]) {
     if (element !== audio) return;
     if (element.paused) {
       clearWatchdog();
+      clearTimeout(bufferingTimer);
+      updatePositionState();
       if (!needsRetry && ['Buffering…', 'Reconnecting…'].includes($('status').textContent)) {
         $('status').textContent = '';
       }
@@ -1238,9 +1381,16 @@ for (const element of [audio, standby]) {
   };
   element.onwaiting = () => {
     if (element !== audio || element.paused) return;
-    stopDiscSpin();
-    $('status').textContent = 'Buffering…';
-    if (element.readyState < 2) clearStandby();
+    showBufferingSoon();
+    // A standby that is streaming the next song competes for the connection, so drop it while we wait.
+    // A standby holding a saved song (blob:) uses no network: keep it ready.
+    if (element.readyState < 2 && !(standby.getAttribute('src') || '').startsWith('blob:')) clearStandby();
+    // Same for a background download while this song streams; and download nothing else until it has
+    // fully arrived (the line is slow right now).
+    if (!(element.getAttribute('src') || '').startsWith('blob:')) {
+      stopBackgroundDownload();
+      if (element.currentTime > 0.5) slowLineGeneration = generation;
+    }
     watchForStall();
   };
   element.onended = () => {
@@ -1252,7 +1402,8 @@ for (const element of [audio, standby]) {
       next();
     }
   };
-  element.onloadedmetadata = () => { if (element === audio) updateMetadata(); };
+  element.onloadedmetadata = () => { if (element === audio) { updateMetadata(); updatePositionState(); } };
+  element.onseeked = () => { if (element === audio) updatePositionState(); };
   element.ontimeupdate = () => {
     if (element !== audio || !Number.isFinite(audio.duration) || audio.duration <= 0) return;
     const pct = (audio.currentTime / audio.duration) * 100;
@@ -1269,7 +1420,9 @@ for (const element of [audio, standby]) {
     if (!audio.paused && audio.readyState >= 3) prepareNext();
   };
   element.onprogress = () => {
-    if (element !== audio || !Number.isFinite(audio.duration) || audio.duration <= 0 || !audio.buffered.length) return;
+    if (element !== audio) return;
+    lastDataAt = performance.now();
+    if (!Number.isFinite(audio.duration) || audio.duration <= 0 || !audio.buffered.length) return;
     const bufPct = (audio.buffered.end(audio.buffered.length - 1) / audio.duration) * 100;
     setProgressUI(Number($('seek').value), bufPct);
   };
@@ -1350,15 +1503,38 @@ seek.oninput = () => {
 };
 seek.onchange = commitSeek;
 
+// Progress bar on the lock screen / Windows media flyout (they move it along by themselves while playing).
+function updatePositionState() {
+  if (!('mediaSession' in navigator)) return;
+  navigator.mediaSession.playbackState = audio.paused ? 'paused' : 'playing';
+  const duration = audio.duration;
+  if (typeof navigator.mediaSession.setPositionState !== 'function' || !Number.isFinite(duration) || duration <= 0) return;
+  try {
+    navigator.mediaSession.setPositionState({
+      duration,
+      playbackRate: audio.playbackRate || 1,
+      position: Math.min(Math.max(0, audio.currentTime || 0), duration)
+    });
+  } catch {}
+}
+
 if ('mediaSession' in navigator) {
+  const seekBy = seconds => {
+    if (!Number.isFinite(audio.duration)) return;
+    audio.currentTime = Math.min(audio.duration, Math.max(0, audio.currentTime + seconds));
+    updatePositionState();
+  };
   const actions = {
     play: () => play(),
     pause: pausePlayback,
     nexttrack: next,
     previoustrack: previous,
+    seekbackward: details => seekBy(-(details?.seekOffset || 10)),
+    seekforward: details => seekBy(details?.seekOffset || 10),
     seekto: details => {
       if (Number.isFinite(audio.duration) && Number.isFinite(details.seekTime)) {
         audio.currentTime = details.seekTime;
+        updatePositionState();
       }
     }
   };
@@ -1384,7 +1560,7 @@ function setupServiceWorker() {
     }
   });
   navigator.serviceWorker.startMessages?.();
-  navigator.serviceWorker.register('/sw.js').catch(() => {});
+  navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 
 const whenIdle = fn => (window.requestIdleCallback ? requestIdleCallback(fn, {timeout: 5000}) : setTimeout(fn, 2500));
@@ -1398,7 +1574,7 @@ async function load() {
     if (embedded) {
       data = JSON.parse(embedded.textContent);
     } else {
-      const response = await fetch('/api/pool');
+      const response = await fetch('api/pool');
       if (!response.ok) throw new Error('Music is temporarily unavailable.');
       data = await response.json();
     }
@@ -1418,6 +1594,7 @@ async function load() {
     // Never autoplay on launch: show a random song and wait for Play.
     audio.autoplay = false;
     buildQueue(pool, null, 0, false);
+    if (isDemo) setDemoNote('CC0 Public Domain Demo · Press Play to test zero-buffer pre-caching', 0);
     whenIdle(() => trimAudioCache());
   } catch (error) {
     $('title').textContent = 'Unable to load music';
