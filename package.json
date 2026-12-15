@@ -20,7 +20,7 @@
     "check": "node --check server.mjs && node --check access.mjs && node --check build.mjs && node --check setup.mjs && node --check demo.mjs && node --check build-pages.mjs && node --check public/app.js && node --check public/queue.js && node --check public/sw.js"
   },
   "dependencies": {
-    "music-metadata": "11.16.1"
+    "music-metadata": "13.4.0"
   },
   "keywords": [
     "music-player",
