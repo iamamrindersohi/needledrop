@@ -166,6 +166,9 @@ async function login(req, res, publicHost) {
   }
   failures = failures.filter(t => Date.now() - t < 60000);
   if (failures.length >= 8) return page(res, 429, 'Too many attempts. Try again in a minute.');
+  // Count the attempt before anything is awaited: otherwise many parallel requests all pass the check
+  // above at once (no limit at all, and each one costs a PBKDF2 run on the server's CPU).
+  failures.push(Date.now());
   let body = '';
   for await (const chunk of req) {
     body += chunk;
@@ -175,7 +178,6 @@ async function login(req, res, publicHost) {
     }
   }
   const password = new URLSearchParams(body).get('password') || '';
-  failures.push(Date.now());
   if (!equal(await passwordDigest(password), config.passwordHash)) return page(res, 401, 'Incorrect password.');
   failures = [];
   return redirect(res, '/', {'Set-Cookie': sessionCookie(cookieName)});

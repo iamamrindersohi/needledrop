@@ -34,6 +34,7 @@ NeedleDrop turns a folder of music into a private streaming app you and the peop
 - [System Architecture](#system-architecture)
 - [Configuration & Commands](#configuration--commands)
 - [FAQ](#faq)
+- [Contributing](#contributing)
 
 ---
 
@@ -233,7 +234,7 @@ Deep dive in **[docs/architecture.md](docs/architecture.md)**.
 | `npm run build:pages` | Export standalone static live demo site into `site/` |
 | `npm run setup` | Configure site name, password, hosts, share links (`-- --share`, `--revoke-share`, `--logout-all`) |
 | `npm start` / `npm run access` | Start player (`:4680`) and auth gateway (`:4690`) |
-| `npm run check` / `npm test` | Syntax check and 33-assertion end-to-end test suite |
+| `npm run check` / `npm test` | Syntax check and 34-assertion end-to-end test suite |
 
 **Keyboard shortcuts:** `Space` play/pause · `N` / `P` next, previous · `←` `→` seek 10 s · `Shift + ←` `→` previous, next · `M` mute · `/` search · `Esc` close library.
 
@@ -264,6 +265,13 @@ Up to 30 recently played/prefetched songs (`~250 MB` at 320 kbps), evicted least
 
 Yes — Node.js runs everywhere identically. The `deploy/` systemd units and `sysctl` tuning are specifically for Linux servers.
 </details>
+
+---
+
+## Contributing
+
+Bug reports and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). Release notes are in
+[CHANGELOG.md](CHANGELOG.md). Please report security issues privately as described in [SECURITY.md](SECURITY.md).
 
 ---
 

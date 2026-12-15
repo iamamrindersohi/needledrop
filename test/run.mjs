@@ -26,7 +26,8 @@ function check(name, ok, detail = '') {
   console.log(`${ok ? '  ok  ' : '  FAIL'} ${name}${!ok && detail ? ` (${detail})` : ''}`);
 }
 
-function request(port, pathname, {method = 'GET', headers = {}, body} = {}) {
+// bodyDelay sends the headers first and the body later, like a slow network (used for the rate-limit test).
+function request(port, pathname, {method = 'GET', headers = {}, body, bodyDelay = 0} = {}) {
   return new Promise((resolve, reject) => {
     const req = http.request({host: '127.0.0.1', port, path: pathname, method, headers}, res => {
       const chunks = [];
@@ -34,7 +35,9 @@ function request(port, pathname, {method = 'GET', headers = {}, body} = {}) {
       res.on('end', () => resolve({status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks)}));
     });
     req.on('error', reject);
-    req.end(body);
+    if (!bodyDelay) return req.end(body);
+    req.flushHeaders();
+    setTimeout(() => req.end(body), bodyDelay);
   });
 }
 
@@ -139,6 +142,10 @@ try {
   check('share session can listen', (await gate('/', {headers: {cookie: shareCookie}})).status === 200);
   check('wrong share link is refused', (await gate('/listen/' + 'x'.repeat(43))).status === 404);
   check('search engines are told to stay out', String(anon.headers['x-robots-tag']).includes('noindex'));
+  // Last in this section: it locks sign-in for a minute.
+  const burst = await Promise.all(Array.from({length: 12}, () => gate('/__login', {...form, headers: {...form.headers, 'content-length': '14'}, body: 'password=wrong', bodyDelay: 150})));
+  const codes = burst.map(r => r.status);
+  check('parallel guesses are rate limited too', codes.filter(c => c === 401).length <= 8 && codes.includes(429), codes.join(','));
 
   console.log('\nStatic Pages live demo (CC0)');
   await run('build-pages.mjs', [], {});

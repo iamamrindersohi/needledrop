@@ -1,0 +1,19 @@
+name: Feature request
+description: Suggest an idea or improvement
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Proposed solution
+      description: How would it work? Mention any effect on start-up time, skipping or data use.
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered

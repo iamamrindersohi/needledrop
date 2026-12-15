@@ -1,6 +1,6 @@
 {
   "name": "needledrop",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Zero-buffer personal music player for your own library. Tactile vinyl turntable UI, two-ahead device pre-caching, instant ~0.1 s skips, HTTP/3 + BBR tuning, installable PWA, and private access gateway.",
   "license": "MIT",
   "type": "module",

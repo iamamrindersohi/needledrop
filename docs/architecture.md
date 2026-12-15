@@ -83,7 +83,7 @@ npm run demo          # Fast 19-track synthetic local library at http://localhos
 npm run demo:cc0      # Start local server with the 12 CC0 tracks at http://localhost:4680
 npm run build:pages   # Build static GitHub Pages bundle into site/
 npm run check         # Syntax-check every JS module
-npm test              # 33-assertion end-to-end suite (server, gateway, pages bundle)
+npm test              # 34-assertion end-to-end suite (server, gateway, pages bundle)
 ```
 
 After editing files in `public/`, restart `server.mjs` so startup asset hashes and pre-compressed Brotli/Gzip buffers regenerate automatically.

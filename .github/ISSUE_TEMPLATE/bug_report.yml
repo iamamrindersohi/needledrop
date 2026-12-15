@@ -1,0 +1,46 @@
+name: Bug report
+description: Something does not work as expected
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Run `npm run demo`
+        2. Open the library and ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: NeedleDrop version or commit
+      placeholder: v1.1.1
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and device
+      placeholder: Safari 18 on iPhone 15 / Chrome 131 on Windows 11
+  - type: dropdown
+    id: setup
+    attributes:
+      label: Where is it running?
+      options:
+        - Local demo (npm run demo)
+        - Own server behind Caddy
+        - Own server behind Tailscale or a tunnel
+        - GitHub Pages live demo
+        - Other
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or console output
+      description: Remove passwords, share links, cookies and server addresses before pasting.
+      render: shell
