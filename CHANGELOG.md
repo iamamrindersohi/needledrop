@@ -4,6 +4,12 @@ All notable changes to NeedleDrop are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+- `music-metadata` 11.16.1 -> 13.4.0 (used only by the library builder).
+- GitHub Actions: `checkout` and `setup-node` v7, `upload-pages-artifact` and `deploy-pages` v5.
+
 ## [1.1.1] - 2026-12-15
 
 ### Security
@@ -50,6 +56,7 @@ First public release, as `turntable-music-player`.
 - Setup script, synthesized demo library, systemd units, deployment and architecture docs.
 - End-to-end test suite and CI on Node 20, 22 and 24.
 
+[Unreleased]: https://github.com/iamamrindersohi/needledrop/compare/v1.1.1...HEAD
 [1.1.1]: https://github.com/iamamrindersohi/needledrop/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/iamamrindersohi/needledrop/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/iamamrindersohi/needledrop/releases/tag/v1.0.0
